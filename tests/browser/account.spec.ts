@@ -87,19 +87,9 @@ for (const width of [373, 412, 1440]) {
     await page.evaluate(() => history.back());
     await expect(dialog).toHaveCount(0);
     await page.getByRole('button', { name: '账号与退出', exact: true }).click();
-    await page.evaluate(() => {
-      (window as any).__accountUpdates = 0;
-      window.addEventListener('codesip:check-update', () => {
-        (window as any).__accountUpdates++;
-      });
-    });
-    await dialog.getByRole('button', { name: '检查应用更新', exact: true }).click();
-    await expect(dialog).toHaveCount(0);
-    expect(await page.evaluate(() => (window as any).__accountUpdates)).toBe(1);
-    const update = page.locator('.update-scrim');
-    await expect(update).toBeVisible();
-    await update.locator('header').getByRole('button', { name: '关闭', exact: true }).click();
-    await expect(update).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '检查应用更新', exact: true })).toHaveCount(0);
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page.locator('.dashboard .home-update')).toBeVisible();
     await page.getByRole('button', { name: '账号与退出', exact: true }).click();
     await page.evaluate(() => {
       localStorage.setItem('codesip:annotations:synthetic-account', 'synthetic draft');

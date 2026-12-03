@@ -1,0 +1,55 @@
+/* Home artwork shares the palette and files used by the startup screen. */
+.dashboard .welcome {
+  overflow: hidden;
+}
+.dashboard .welcome-image {
+  flex: 0 0 34%;
+  width: 34%;
+  height: 182px;
+  object-fit: cover;
+  object-position: 62% center;
+  border-radius: 13px;
+  mix-blend-mode: normal;
+  mask-image: none;
+  opacity: 1;
+}
+.home-library-loading > span {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.home-library-skeleton {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+  margin-top: 16px;
+}
+.home-library-skeleton i {
+  display: block;
+  height: 162px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  background:
+    linear-gradient(var(--accent-soft), var(--accent-soft)) 20px 24px / 36px 32px no-repeat,
+    linear-gradient(var(--bg-surface-muted), var(--bg-surface-muted)) 20px 76px / 60% 7px no-repeat,
+    linear-gradient(var(--bg-surface-muted), var(--bg-surface-muted)) 20px 100px / 42% 5px no-repeat,
+    var(--bg-surface);
+}
+@media (max-width: 760px) {
+  .dashboard .welcome-image {
+    top: 12px;
+    right: 14px;
+    width: 96px;
+    height: 76px;
+    border-radius: 10px;
+  }
+  .dashboard .welcome h1 {
+    margin-bottom: 20px;
+  }
+  .home-library-skeleton {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .home-library-skeleton i {
+    height: 136px;
+  }
+}

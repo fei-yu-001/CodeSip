@@ -72,13 +72,13 @@ async function note(page: Page) {
   return lib;
 }
 
-test('first installation is quiet; account checks updates and back dismisses the dialog', async ({
+test('first installation shows home progress without a dialog; update details still dismiss on back', async ({
   page,
 }) => {
   await expect(page.locator('.update-chip')).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await (await readerControl(page, '账号与退出')).click();
-  await page.getByRole('button', { name: '检查应用更新', exact: true }).click();
+  await expect(page.locator('.dashboard .home-update')).toContainText('阅读器已是最新版本');
+  await check(page);
   await expect(page.getByRole('dialog', { name: '已是最新版本' })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -140,11 +140,12 @@ test('real download progress can be deferred; reload preserves offline drafts an
   await page.evaluate((values) => {
     for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value);
   }, drafts);
-  // Reopening offline must still offer the already downloaded update.
+  // Reopening offline offers the complete update without covering the reader.
   await page.reload();
   expect(await versionOf(page)).toBe(baseVersion);
+  await page.getByRole('button', { name: '新版已就绪', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '新版已准备好' })).toBeVisible();
-  await page.getByRole('button', { name: '重载更新', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '重载更新', exact: true }).click();
   await expect.poll(() => versionOf(page)).toBe(updatedVersion);
   await expect(page.locator('.markdown-content')).toBeVisible();
   await expect(page.locator('.annotation-pill')).toContainText('更新后必须保留的离线草稿');
@@ -174,10 +175,10 @@ test('corrupt download retains old offline shell and retries successfully', asyn
     headers: { origin },
     data: { version: updatedVersion },
   });
+  // Reconnection retries automatically; no manual check or retry is needed.
   await context.setOffline(false);
-  await page.getByRole('button', { name: '重试更新' }).click();
   await expect(page.getByRole('dialog', { name: '新版已准备好' })).toBeVisible();
-  await page.getByRole('button', { name: '重载更新', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '重载更新', exact: true }).click();
   await expect.poll(() => versionOf(page)).toBe(updatedVersion);
 });
 
@@ -200,24 +201,29 @@ test('unsaved editor blocks reload and another tab never reloads without confirm
   await page.evaluate(async () => {
     await (await navigator.serviceWorker.getRegistration())!.update();
   });
-  await expect(page.getByRole('button', { name: '新版已就绪', exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state),
+    )
+    .toBe('installed');
+  await expect(page.locator('.update-chip')).toBeHidden();
   await expect(page.getByRole('dialog', { name: '新版已准备好' })).toHaveCount(0);
-  await page.getByRole('button', { name: '新版已就绪', exact: true }).click();
-  await page.getByRole('button', { name: '重载更新', exact: true }).click();
+  await check(page);
+  await page.getByRole('dialog').getByRole('button', { name: '重载更新', exact: true }).click();
   await expect(page.locator('.update-message')).toContainText('请先保存或关闭正在编辑的批注');
   expect(await versionOf(page)).toBe(baseVersion);
   await page.getByRole('button', { name: '稍后处理' }).click();
   await expect(page.getByRole('textbox', { name: '批注内容' })).toHaveValue('仍在编辑，还未保存');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await page.getByRole('button', { name: '新版已就绪', exact: true }).click();
-  await page.getByRole('button', { name: '重载更新', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '重载更新', exact: true }).click();
   await expect.poll(() => versionOf(page)).toBe(updatedVersion);
   expect(await other.evaluate(() => performance.timeOrigin)).toBe(otherStart);
   expect(await versionOf(other)).toBe(baseVersion);
   expect(await other.evaluate(() => caches.keys())).toContain(`codesip-shell-${baseVersion}`);
   await check(other);
   await expect(other.getByRole('dialog', { name: '新版已准备好' })).toBeVisible();
-  await other.getByRole('button', { name: '重载更新', exact: true }).click();
+  await other.getByRole('dialog').getByRole('button', { name: '重载更新', exact: true }).click();
   await expect.poll(() => versionOf(other)).toBe(updatedVersion);
 });
 

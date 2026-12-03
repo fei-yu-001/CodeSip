@@ -13,11 +13,36 @@
   <body>
     <div id="root">
       <main class="startup" aria-label="CodeSip 正在启动">
-        <div class="startup-content">
-          <img class="startup-art" src="/art/reading-desk.webp" width="640" height="391" alt="" />
-          <div class="startup-wordmark">CodeSip</div>
-          <p class="startup-status" role="status">正在打开阅读空间…</p>
-          <noscript>请启用 JavaScript 后打开阅读器。</noscript>
+        <div class="startup-frame">
+          <div class="startup-content">
+            <div class="startup-brand">
+              <img src="/icon.svg" width="38" height="38" alt="" /><span>CodeSip</span>
+            </div>
+            <div class="startup-copy">
+              <span class="startup-eyebrow">阅读空间</span>
+              <h1 class="startup-wordmark">接着，读下去。</h1>
+              <p class="startup-status">正在打开你的阅读空间。</p>
+            </div>
+            <section class="home-update startup-update" aria-label="应用更新">
+              <div class="home-update-body">
+                <div class="home-update-heading"><strong role="status">正在打开阅读器</strong></div>
+                <progress class="update-progress" aria-label="启动进度"></progress>
+                <p class="home-update-detail">进入后会自动检查更新。</p>
+              </div>
+            </section>
+            <noscript>请启用 JavaScript 后打开阅读器。</noscript>
+          </div>
+          <div class="startup-scene">
+            <img
+              class="startup-art"
+              src="/art/notes-study.webp"
+              width="1440"
+              height="1080"
+              alt=""
+              fetchpriority="high"
+              decoding="async"
+            />
+          </div>
         </div>
       </main>
     </div>

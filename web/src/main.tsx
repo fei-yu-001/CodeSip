@@ -18,7 +18,4 @@ createRoot(document.getElementById('root')!).render(
     <UpdatePrompt />
   </React.StrictMode>,
 );
-if (import.meta.env.PROD) {
-  if (document.readyState === 'complete') startAppUpdates();
-  else window.addEventListener('load', startAppUpdates, { once: true });
-}
+if (import.meta.env.PROD) requestAnimationFrame(startAppUpdates);

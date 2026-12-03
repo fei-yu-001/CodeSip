@@ -1,7 +1,7 @@
 const CACHE = `codesip-shell-${VERSION}`;
 const total = ASSETS.reduce((sum, asset) => sum + asset.size, 0);
 const paths = new Set(ASSETS.map((asset) => asset.url));
-let progress = { phase: 'ready', downloaded: total, total };
+let progress = { phase: 'ready', downloaded: total, reused: 0, total };
 let lastReport = 0;
 const message = () => ({ type: 'codesip:update', version: VERSION, ...progress });
 async function report(force = false) {
@@ -16,14 +16,40 @@ self.addEventListener('install', (event) => {
       const existed = await caches.has(CACHE);
       const cache = await caches.open(CACHE);
       const abort = new AbortController();
+      // Only immutable public assets may be reused. HTML must be refetched so
+      // changed CSP/HTTP headers take effect even when its bytes are unchanged.
+      const previous = (await caches.keys())
+        .filter((key) => key.startsWith('codesip-shell-'))
+        .reverse();
+      const reusable = async (asset) => {
+        if (!/^\/(?:assets|art)\//.test(asset.url)) return null;
+        for (const key of previous) {
+          const response = await (await caches.open(key)).match(asset.url);
+          if (!response || !response.ok || response.redirected) continue;
+          const bytes = await response.clone().arrayBuffer();
+          if (bytes.byteLength !== asset.size) continue;
+          const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+          const hash = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+          if (hash === asset.hash) return response;
+        }
+        return null;
+      };
       let cursor = 0;
-      progress = { phase: 'downloading', downloaded: 0, total };
+      progress = { phase: 'downloading', downloaded: 0, reused: 0, total };
       await report(true);
       const download = async () => {
         while (cursor < ASSETS.length) {
           const asset = ASSETS[cursor++];
           const timeout = setTimeout(() => abort.abort(), 45000);
           try {
+            const reused = await reusable(asset);
+            if (reused) {
+              await cache.put(asset.url, reused);
+              progress.downloaded += asset.size;
+              progress.reused += asset.size;
+              void report();
+              continue;
+            }
             const response = await fetch(asset.url, { cache: 'no-store', signal: abort.signal });
             if (!response.ok || response.redirected) throw new Error('Asset download failed');
             const reader = response.body?.getReader();
@@ -75,9 +101,9 @@ self.addEventListener('install', (event) => {
         await report(true);
         throw new Error('CodeSip update incomplete; previous version retained');
       }
-      progress = { phase: 'ready', downloaded: total, total };
+      progress = { phase: 'ready', downloaded: total, reused: progress.reused, total };
       await report(true);
-      // Updates wait for the reader's explicit reload. First installation is silent.
+      // The page decides when it is safe to apply. First installation needs no reload.
       if (!self.registration.active) await self.skipWaiting();
     })(),
   );

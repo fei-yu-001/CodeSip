@@ -1,4 +1,4 @@
-/* Also styles the first HTML paint before React or account requests finish. */
+/* The first HTML paint and React use the same, locally bundled artwork. */
 body:has(> #root > .startup) {
   margin: 0;
 }
@@ -7,7 +7,7 @@ body:has(> #root > .startup) {
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
   box-sizing: border-box;
   background: var(--bg-canvas, #f6f3ec);
   color: var(--text-primary, #2b2927);
@@ -17,40 +17,191 @@ body:has(> #root > .startup) {
     'Segoe UI',
     sans-serif;
 }
-.startup-content {
-  width: min(100%, 360px);
-  text-align: center;
+.startup-frame {
+  display: grid;
+  grid-template-columns: 1fr 1.08fr;
+  width: min(100%, 880px);
+  min-height: 470px;
+  overflow: hidden;
+  border: 1px solid var(--border-hairline, #e4dfd3);
+  border-radius: 26px;
+  background: var(--bg-surface, #fcfbf7);
+  box-shadow: 0 22px 70px #23382f0c;
 }
-.startup-art {
-  display: block;
-  width: 100%;
-  height: auto;
-  margin: 0 auto 24px;
-  mix-blend-mode: multiply;
-  mask-image: radial-gradient(ellipse at center, #000 54%, transparent 74%);
+.startup-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 40px 36px;
+}
+.startup-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.6px;
+}
+.startup-brand img {
+  border-radius: 11px;
+}
+.startup-copy {
+  margin: auto 0;
+  padding: 42px 0 28px;
+}
+.startup-eyebrow {
+  font-size: 12px;
+  color: var(--accent-primary, #3d6b5e);
+  letter-spacing: 0.1em;
 }
 .startup-wordmark {
-  font-size: 28px;
-  font-weight: 650;
+  margin: 14px 0;
+  font-size: clamp(25px, 3.4vw, 34px);
+  font-weight: 600;
+  line-height: 1.4;
   letter-spacing: -0.04em;
 }
 .startup-status {
-  font-size: 14px;
+  margin: 0;
+  color: var(--text-secondary, #5c5852);
+  font-size: 13px;
   line-height: 1.7;
-  margin: 14px 0 0;
+}
+.startup-scene {
+  position: relative;
+  min-width: 0;
+  background: #163734;
+  overflow: hidden;
+}
+.startup-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 60% center;
+}
+.startup .startup-update {
+  margin: 0;
+  padding: 18px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-hairline, #e4dfd3);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.startup-update .home-update-icon {
+  display: none;
+}
+/* These few rules also render the progress bar before the application CSS arrives. */
+.startup-update {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.startup-update .home-update-body {
+  flex: 1;
+  min-width: 0;
+}
+.startup-update .home-update-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+.startup-update strong {
+  font-size: 13px;
+  font-weight: 550;
+}
+.startup-update .home-update-detail {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
   color: var(--text-secondary, #5c5852);
 }
-.startup-status::before {
-  content: '';
+.startup-update .update-progress {
   display: block;
-  width: 24px;
-  height: 2px;
-  margin: 20px auto;
-  background: var(--accent-primary, #3d6b5e);
+  appearance: none;
+  width: 100%;
+  height: 5px;
+  margin: 12px 0 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #e3e8df;
+  accent-color: #3d6b5e;
 }
-[data-theme='warm-slate'] .startup-art {
-  mix-blend-mode: normal;
-  opacity: 0.85;
+.startup-update progress::-webkit-progress-bar {
+  background: var(--accent-soft, #e3ece8);
+  border-radius: 8px;
+}
+.startup-update progress::-webkit-progress-value {
+  background: var(--accent-primary, #3d6b5e);
+  border-radius: 8px;
+}
+.startup-update progress:indeterminate::-webkit-progress-bar {
+  background: linear-gradient(90deg, #e3ece8, #739486, #e3ece8);
+  background-size: 200% 100%;
+  animation: startup-progress 1.8s ease-in-out infinite;
+}
+@keyframes startup-progress {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (max-width: 600px) {
+  .startup {
+    padding: max(22px, env(safe-area-inset-top)) 20px max(22px, env(safe-area-inset-bottom));
+  }
+  .startup-frame {
+    grid-template-columns: 1fr;
+    min-height: 0;
+    max-width: 390px;
+    border-radius: 22px;
+  }
+  .startup-scene {
+    grid-row: 1;
+    height: clamp(170px, 27vh, 240px);
+  }
+  .startup-art {
+    object-position: center 64%;
+  }
+  .startup-content {
+    padding: 26px 24px;
+  }
+  .startup-brand {
+    font-size: 19px;
+  }
+  .startup-brand img {
+    width: 32px;
+    height: 32px;
+  }
+  .startup-copy {
+    padding: 27px 0;
+  }
+  .startup-wordmark {
+    font-size: 27px;
+    margin: 10px 0;
+  }
+}
+@media (max-height: 520px) and (min-width: 601px) {
+  .startup-frame {
+    min-height: 330px;
+  }
+  .startup-content {
+    padding: 24px;
+  }
+  .startup-copy {
+    padding: 20px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .startup-update progress:indeterminate::-webkit-progress-bar {
+    animation: none;
+  }
 }
 .reader-loading {
   display: flex;

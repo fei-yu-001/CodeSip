@@ -13,6 +13,13 @@ export async function installUpdateFixtures(app, pagePolicy) {
   const source = builtWorker.slice(builtWorker.indexOf('\n') + 1);
   const payload = Buffer.alloc(2 * 1024 * 1024, 79);
   const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const requests = new Map();
+  app.addHook('onRequest', async (request) => {
+    const pathname = request.url.split('?')[0];
+    if (/^\/(?:assets|art)\//.test(pathname) || pathname === '/index.html')
+      requests.set(pathname, (requests.get(pathname) || 0) + 1);
+  });
+  app.get('/__test/update-stats', () => Object.fromEntries(requests));
   let release = {
     version: baseVersion,
     failure: '',
@@ -23,6 +30,7 @@ export async function installUpdateFixtures(app, pagePolicy) {
   const page = () => index.replace(`content="${baseVersion}"`, `content="${release.version}"`);
   app.post('/__test/update-control', (request) => {
     const body = request.body || {};
+    requests.clear();
     release = {
       version: /^[a-f0-9]{12}$/.test(body.version) ? body.version : baseVersion,
       failure: body.failure || '',

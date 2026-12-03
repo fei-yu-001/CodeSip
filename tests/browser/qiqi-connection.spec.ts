@@ -187,7 +187,10 @@ test('updating a cached old policy restores the agent connection and keeps local
     await page.request.post('/__test/update-control', { headers: { origin }, data: {} });
     await page.evaluate(() => window.dispatchEvent(new Event('codesip:check-update')));
     await expect(page.getByRole('dialog', { name: '新版已准备好' })).toBeVisible();
-    await page.getByRole('button', { name: '重载更新', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: '新版已准备好' })
+      .getByRole('button', { name: '重载更新', exact: true })
+      .click();
     await expect.poll(version).toBe(baseVersion);
     await page.getByRole('button', { name: '打开七七', exact: true }).click();
     await expect(dialog.getByText(question, { exact: true })).toBeVisible();

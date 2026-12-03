@@ -158,7 +158,26 @@ for (const width of [373, 412, 1440]) {
       await page.getByRole('button', { name: '阅读设置', exact: true }).click();
       await page.getByRole('button', { name: '铺满', exact: true }).click();
       await page.keyboard.press('Escape');
-      expect((await scroll.boundingBox())!.width).toBeGreaterThan(before + 300);
+      // Wide mode must fill the actual reader viewport, including its scrollbar
+      // gutter. A fixed increase assumes a specific platform scrollbar width.
+      await expect(content).toHaveCSS('max-width', 'none');
+      const availableWidth = await content.evaluate((el) => {
+        const article = el.closest('article')!;
+        const style = getComputedStyle(article);
+        return article.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      });
+      await expect
+        .poll(async () => Math.abs((await scroll.boundingBox())!.width - availableWidth))
+        .toBeLessThanOrEqual(1);
+      expect((await scroll.boundingBox())!.width).toBeGreaterThan(before);
+      await info.attach('wide-reader-viewport', {
+        contentType: 'application/json',
+        body: JSON.stringify({
+          before,
+          availableWidth,
+          tableWidth: (await scroll.boundingBox())!.width,
+        }),
+      });
       await checkCellBounds(table);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
@@ -219,7 +238,7 @@ for (const width of [373, 412, 1440]) {
     await expect(startup).toBeVisible();
     expect(
       await startup
-        .locator('img')
+        .locator('.startup-art')
         .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0),
     ).toBe(true);
     await page.screenshot({ path: `${screenshots}/startup-${width}.png` });

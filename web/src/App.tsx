@@ -1,4 +1,6 @@
 import { StartupView } from './LoadingView';
+import HomeUpdate from './HomeUpdate';
+import './home.css';
 import ImportDialog, { type ImportRequest, type ImportResult } from './ImportDialog';
 import { Tree, makeTree } from './LibraryTree';
 import Brand from './Brand';
@@ -103,6 +105,7 @@ export default function App() {
   );
   const [route, setRoute] = useState(readRoute),
     [libraries, setLibraries] = useState<LibraryListing[]>([]),
+    [librariesLoading, setLibrariesLoading] = useState(true),
     [manifest, setManifest] = useState<Manifest>(),
     [busy, setBusy] = useState(false);
   const [query, setQuery] = useState(''),
@@ -228,6 +231,7 @@ export default function App() {
     async (force = false) => {
       if (!user) return;
       const generation = cacheGeneration();
+      setLibrariesLoading(true);
       try {
         if (!force) {
           const local = await cachedLibraries(user);
@@ -250,6 +254,8 @@ export default function App() {
           setLibraries((await cachedLibraries(user)) || []);
           setOffline(true);
         } else handleError(e);
+      } finally {
+        if (generation === cacheGeneration()) setLibrariesLoading(false);
       }
     },
     [user, handleError],
@@ -815,19 +821,17 @@ export default function App() {
             <section className={`welcome welcome-${route.kind}`} aria-labelledby="collection-title">
               <img
                 className="welcome-image"
-                src="/art/reading-desk.webp"
-                width="640"
-                height="391"
+                src={route.kind === 'notes' ? '/art/notes-study.webp' : '/art/code-study.webp'}
+                width="1440"
+                height="1080"
                 alt=""
                 fetchPriority="high"
               />
               <div className="welcome-copy">
                 <span className="welcome-count">
-                  {
-                    libraries.filter((library) => !library.localOnly && library.kind === route.kind)
-                      .length
-                  }
-                  {route.kind === 'code' ? ' 个项目' : ' 个笔记库'}
+                  {librariesLoading
+                    ? '正在整理你的资料…'
+                    : `${libraries.filter((library) => !library.localOnly && library.kind === route.kind).length}${route.kind === 'code' ? ' 个项目' : ' 个笔记库'}`}
                 </span>
                 <h1 id="collection-title">{route.kind === 'code' ? '代码项目' : '学习笔记'}</h1>
                 <div className="collection-actions">
@@ -858,7 +862,19 @@ export default function App() {
                 </div>
               </div>
             </section>
-            <section className="library-section">
+            <HomeUpdate
+              autoApply
+              blocked={
+                !!modal ||
+                !!progress ||
+                busy ||
+                isRefreshing ||
+                librariesLoading ||
+                themeMenuOpen ||
+                !!query
+              }
+            />
+            <section className="library-section" aria-busy={librariesLoading}>
               <div className="library-toolbar">
                 <label className="search-input">
                   <Search size={17} />
@@ -878,7 +894,16 @@ export default function App() {
                   最近更新 <ChevronDown size={14} />
                 </span>
               </div>
-              {visibleLibraries.length ? (
+              {librariesLoading && !visibleLibraries.length ? (
+                <div className="home-library-loading" role="status">
+                  <span>正在打开资料库…</span>
+                  <div className="home-library-skeleton" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </div>
+                </div>
+              ) : visibleLibraries.length ? (
                 <>
                   <div className="library-grid">
                     {(activeLibraries.length > 0 ? activeLibraries : visibleLibraries).map(

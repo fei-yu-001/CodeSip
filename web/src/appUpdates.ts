@@ -1,13 +1,24 @@
 import { updateGuards } from './updateGuards';
 import { isAppActive, onAppActivity } from './appActivity';
 export type UpdatePhase =
-  'idle' | 'checking' | 'downloading' | 'ready' | 'applying' | 'current' | 'error' | 'unsupported';
+  | 'idle'
+  | 'checking'
+  | 'downloading'
+  | 'ready'
+  | 'applying'
+  | 'current'
+  | 'error'
+  | 'offline'
+  | 'unsupported';
 export interface UpdateState {
   phase: UpdatePhase;
   downloaded: number;
   total: number;
   version?: string;
   message?: string;
+  initialInstall?: boolean;
+  autoApply?: boolean;
+  reused?: number;
 }
 export const pageVersion = document.querySelector<HTMLMetaElement>(
   'meta[name="codesip-version"]',
@@ -29,6 +40,9 @@ let started = false;
 let registration: ServiceWorkerRegistration | undefined;
 let registering: Promise<void> | undefined;
 let checking = false;
+let automaticCheck = false;
+let automaticMode = true;
+const automaticWorkers = new WeakSet<ServiceWorker>();
 let lastCheck = 0;
 let applying = false;
 let applyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -36,8 +50,10 @@ const watched = new WeakSet<ServiceWorker>();
 function askStatus(worker?: ServiceWorker | null) {
   worker?.postMessage({ type: 'CODESIP_UPDATE_STATUS' });
 }
-function watch(worker: ServiceWorker | null) {
-  if (!worker || watched.has(worker)) return;
+function watch(worker: ServiceWorker | null, automatic = false) {
+  if (!worker) return;
+  if (automatic) automaticWorkers.add(worker);
+  if (watched.has(worker)) return;
   watched.add(worker);
   const changed = () => {
     if (worker.state === 'installed') askStatus(worker);
@@ -54,35 +70,60 @@ function clientReady() {
     version: pageVersion,
   });
 }
-function observeRegistration(value: ServiceWorkerRegistration) {
+function observeRegistration(value: ServiceWorkerRegistration, automatic = false) {
   if (registration !== value) {
     registration = value;
-    value.addEventListener('updatefound', () => watch(value.installing));
+    value.addEventListener('updatefound', () => watch(value.installing, automaticCheck));
   }
-  watch(value.installing);
-  watch(value.waiting);
+  watch(value.installing, automatic);
+  watch(value.waiting, automatic);
+  if (automatic && value.active) automaticWorkers.add(value.active);
   askStatus(value.active);
   clientReady();
 }
 function registerWorker() {
+  automaticCheck = automaticMode;
+  lastCheck = Date.now();
   registering = (async () => {
     // A complete pending update remains usable after closing and reopening
     // the app offline, even if fetching sw.js for registration now fails.
     const existing = await navigator.serviceWorker.getRegistration();
-    if (existing) observeRegistration(existing);
+    if (existing) {
+      observeRegistration(existing, automaticMode);
+      // register() may resolve before its background updatefound event. Await an
+      // explicit update on the existing registration so this page owns the check.
+      if (!existing.waiting) await existing.update();
+      observeRegistration(existing, automaticMode);
+      if (!existing.installing && !existing.waiting && state.phase === 'checking')
+        setState({ phase: navigator.onLine ? 'current' : 'offline' });
+      return;
+    }
     const value = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
     lastCheck = Date.now();
-    observeRegistration(value);
-  })().catch(() => {
-    if (state.phase === 'checking' && !registration?.waiting)
-      setState({ phase: 'error', message: '暂时无法检查更新，请联网后重试。' });
-    registering = undefined;
-  });
+    observeRegistration(value, automaticMode);
+  })()
+    .catch(() => {
+      if (!registration?.waiting && state.phase !== 'ready')
+        setState({
+          phase: navigator.onLine ? 'error' : 'offline',
+          message: navigator.onLine
+            ? '暂时无法检查更新，可以继续使用，稍后重试。'
+            : '联网后会自动检查更新。',
+        });
+      registering = undefined;
+    })
+    .finally(() => {
+      automaticCheck = false;
+    });
 }
 export function startAppUpdates() {
   if (started) return;
   started = true;
-  if (!('serviceWorker' in navigator)) return;
+  if (!('serviceWorker' in navigator)) {
+    setState({ phase: 'unsupported' });
+    return;
+  }
+  setState({ phase: 'checking' });
   navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
     const update = event.data;
     if (
@@ -93,29 +134,55 @@ export function startAppUpdates() {
       !Number.isFinite(update.total)
     )
       return;
-    if (update.version === pageVersion) {
-      // A newly opened page may already contain the new UI during migration
-      // from the old worker. It needs no second reload or update prompt.
-      if (
-        update.phase === 'ready' &&
-        registration?.waiting &&
-        registration.waiting === event.source
-      )
-        registration.waiting.postMessage({ type: 'CODESIP_APPLY_UPDATE' });
-      if (state.phase === 'checking' && update.phase === 'ready') setState({ phase: 'current' });
+    const worker = event.source as ServiceWorker | null;
+    if (
+      !worker ||
+      ![
+        registration?.installing,
+        registration?.waiting,
+        registration?.active,
+        navigator.serviceWorker.controller,
+      ].includes(worker)
+    )
       return;
-    }
     if (applying) return;
-    // Ignore the previous active worker replying while a newer one downloads.
-    if (registration?.installing && event.source === registration.active) return;
+    // An older active worker must not overwrite an in-flight download.
+    if (registration?.installing && worker === registration.active) return;
+    const current = update.version === pageVersion;
+    if (
+      current &&
+      worker === registration?.active &&
+      (automaticCheck || checking || state.phase === 'error' || state.phase === 'offline')
+    )
+      return;
+    if (
+      current &&
+      state.version &&
+      state.version !== pageVersion &&
+      ['downloading', 'ready', 'error'].includes(state.phase) &&
+      worker === registration?.active
+    )
+      return;
+    if (current && update.phase === 'ready' && registration?.waiting === worker)
+      worker.postMessage({ type: 'CODESIP_APPLY_UPDATE' });
+    const phase =
+      update.phase === 'ready' && worker.state === 'installing'
+        ? 'downloading'
+        : current && update.phase === 'ready'
+          ? navigator.onLine
+            ? 'current'
+            : 'offline'
+          : update.phase;
     setState({
-      phase:
-        update.phase === 'ready' && (event.source as ServiceWorker)?.state === 'installing'
-          ? 'downloading'
-          : update.phase,
+      phase,
       version: update.version,
+      initialInstall: current,
+      autoApply: !current && automaticMode && automaticWorkers.has(worker),
       downloaded: Math.max(0, Math.min(update.downloaded, update.total)),
       total: Math.max(0, update.total),
+      reused: Number.isFinite(update.reused)
+        ? Math.max(0, Math.min(update.reused, update.total))
+        : 0,
       message:
         update.phase === 'error' ? '下载未完成，仍可使用当前版本。请联网后重试。' : undefined,
     });
@@ -133,12 +200,23 @@ export function startAppUpdates() {
   const backgroundCheck = () => {
     if (isAppActive() && Date.now() - lastCheck >= 30 * 60000) void checkForUpdates(false);
   };
-  window.addEventListener('online', backgroundCheck);
+  window.addEventListener('offline', () => {
+    if (['idle', 'checking', 'current'].includes(state.phase))
+      setState({ phase: 'offline', message: '联网后会自动检查更新。' });
+  });
+  window.addEventListener('online', () => {
+    if (isAppActive() && ['error', 'offline'].includes(state.phase)) void checkForUpdates(false);
+    else backgroundCheck();
+  });
   // Check on return/connection, not periodically throughout an uninterrupted read.
-  // The account menu still checks immediately when explicitly requested.
+  // Returning to the home screen also checks, without a polling timer.
   onAppActivity(backgroundCheck);
 }
 export async function checkForUpdates(manual = true) {
+  if (manual) {
+    automaticMode = false;
+    setState({ autoApply: false });
+  }
   startAppUpdates();
   if (!('serviceWorker' in navigator)) {
     if (manual)
@@ -154,7 +232,9 @@ export async function checkForUpdates(manual = true) {
     return;
   }
   checking = true;
-  if (manual) setState({ phase: 'checking' });
+  automaticMode = !manual;
+  automaticCheck = !manual;
+  setState({ phase: 'checking', autoApply: false, initialInstall: false });
   try {
     if (!registration && !registering) registerWorker();
     await registering;
@@ -165,19 +245,32 @@ export async function checkForUpdates(manual = true) {
     }
     lastCheck = Date.now();
     await registration.update();
-    watch(registration.installing);
-    watch(registration.waiting);
+    watch(registration.installing, !manual);
+    watch(registration.waiting, !manual);
     if (registration.waiting) askStatus(registration.waiting);
-    else if (!registration.installing && state.phase === 'checking') setState({ phase: 'current' });
+    else if (!registration.installing && state.phase === 'checking')
+      setState({ phase: navigator.onLine ? 'current' : 'offline' });
   } catch {
-    if (manual || getUpdateState().phase === 'downloading')
-      setState({ phase: 'error', message: '暂时无法检查更新，请联网后重试。' });
+    if (getUpdateState().phase !== 'ready')
+      setState({
+        phase: navigator.onLine ? 'error' : 'offline',
+        message: navigator.onLine
+          ? '暂时无法检查更新，可以继续使用，稍后重试。'
+          : '联网后会自动检查更新。',
+      });
   } finally {
     checking = false;
+    automaticCheck = false;
   }
 }
+export function checkUpdatesOnHome() {
+  if (!import.meta.env.PROD) return;
+  if (!started) startAppUpdates();
+  else if (isAppActive() && navigator.onLine && Date.now() - lastCheck >= 60000)
+    void checkForUpdates(false);
+}
 export function applyAppUpdate() {
-  if (applying || state.phase !== 'ready') return;
+  if (applying || state.phase !== 'ready' || state.initialInstall) return;
   const before = new Event('codesip:before-update', { cancelable: true });
   if (!window.dispatchEvent(before)) {
     setState({
@@ -186,7 +279,7 @@ export function applyAppUpdate() {
     return;
   }
   applying = true;
-  setState({ phase: 'applying' });
+  setState({ phase: 'applying', autoApply: false });
   try {
     sessionStorage.setItem('codesip:updated-version', state.version || '');
   } catch {

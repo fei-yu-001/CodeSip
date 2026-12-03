@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Check, Download, LoaderCircle, RefreshCw } from 'lucide-react';
 import Modal from './Modal';
 import { useDismissibleLayer } from './readerNavigation';
@@ -10,6 +10,7 @@ import {
   subscribeUpdates,
 } from './appUpdates';
 import './updates.css';
+import { readProjectRoute } from './projectNavigation';
 
 function bytes(value: number) {
   return value >= 1024 * 1024
@@ -20,9 +21,15 @@ export default function UpdatePrompt() {
   const state = useSyncExternalStore(subscribeUpdates, getUpdateState);
   const [open, setOpen] = useState(false);
   const [complete, setComplete] = useState(false);
-  const promptedVersion = useRef<string | undefined>(undefined);
+  const [home, setHome] = useState(() => !readProjectRoute(location.hash).id);
+  useEffect(() => {
+    const changed = () => setHome(!readProjectRoute(location.hash).id);
+    window.addEventListener('hashchange', changed);
+    return () => window.removeEventListener('hashchange', changed);
+  }, []);
   const { phase, version, downloaded, total, message } = state;
-  const pending = ['downloading', 'ready', 'applying', 'error'].includes(phase);
+  const pending =
+    !state.initialInstall && ['downloading', 'ready', 'applying', 'error'].includes(phase);
   const percent =
     phase === 'ready' || phase === 'applying'
       ? 100
@@ -44,13 +51,6 @@ export default function UpdatePrompt() {
     return () => window.removeEventListener('codesip:check-update', check);
   }, []);
   useEffect(() => {
-    if (version && version !== promptedVersion.current && pending) {
-      promptedVersion.current = version;
-      // Keep typing uninterrupted. The update button remains available below.
-      if (!document.querySelector('[role="dialog"]')) setOpen(true);
-    }
-  }, [state, version, pending]);
-  useEffect(() => {
     if (!complete) return;
     const timer = setTimeout(() => setComplete(false), 5000);
     return () => clearTimeout(timer);
@@ -66,7 +66,7 @@ export default function UpdatePrompt() {
         ? '新版已准备好'
         : phase === 'applying'
           ? '正在重载更新'
-          : phase === 'error'
+          : phase === 'error' || phase === 'offline'
             ? '更新暂未完成'
             : phase === 'current'
               ? '已是最新版本'
@@ -80,7 +80,7 @@ export default function UpdatePrompt() {
           <Check size={16} /> 应用已更新
         </div>
       )}
-      {pending && !open && (
+      {pending && !open && !home && (
         <button className="update-chip" onClick={() => setOpen(true)}>
           {phase === 'downloading' ? (
             <LoaderCircle size={16} className="spin" />
@@ -107,7 +107,7 @@ export default function UpdatePrompt() {
               <>
                 <p className="modal-intro">
                   {phase === 'downloading'
-                    ? '正在下载更新，可以继续阅读。下载完成后由你确认重载。'
+                    ? '正在准备更新，可以继续阅读。回到首页后可自动完成。'
                     : '更新已下载，重载后生效。已保存的批注、文档草稿、离线笔记和阅读位置会保留。'}
                 </p>
                 <div className="update-progress-label">
@@ -151,7 +151,7 @@ export default function UpdatePrompt() {
                   重载更新
                 </button>
               )}
-              {phase === 'error' && (
+              {(phase === 'error' || phase === 'offline') && (
                 <button className="button primary" onClick={() => void checkForUpdates()}>
                   重试更新
                 </button>
