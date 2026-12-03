@@ -10,6 +10,8 @@
 .qiqi-scrim {
   position: fixed;
   inset: 0;
+  bottom: auto;
+  height: 100dvh;
   z-index: 1040;
   background: rgb(0 0 0 / 14%);
   display: flex;
@@ -18,7 +20,6 @@
 .qiqi-panel {
   width: min(480px, 100%);
   height: 100%;
-  height: 100dvh;
   box-sizing: border-box;
   min-width: 0;
   color: var(--text-primary);
@@ -431,5 +432,156 @@
 @media (max-width: 640px) {
   .qiqi-edit-diff {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Reading questions stay over the current source; only the sheet takes input. */
+.qiqi-scrim[hidden],
+.qiqi-history[hidden] {
+  display: none;
+}
+.qiqi-reading:not(.qiqi-expanded) {
+  box-sizing: border-box;
+  align-items: flex-end;
+  padding: 16px;
+  background: transparent;
+  pointer-events: none;
+}
+.qiqi-reading:not(.qiqi-expanded) .qiqi-panel {
+  pointer-events: auto;
+  width: min(440px, 100%);
+  height: min(620px, 72%);
+  border: 1px solid var(--border-hairline);
+  border-radius: 20px;
+  box-shadow: 0 12px 40px rgb(24 46 37 / 18%);
+}
+.qiqi-reading .qiqi-header {
+  padding: 10px 12px;
+  gap: 3px;
+}
+.qiqi-reading .qiqi-header .icon-button {
+  flex: 0 0 34px;
+  width: 34px;
+  min-width: 34px;
+  height: 40px;
+  padding: 0;
+}
+.qiqi-reading:not(.qiqi-expanded) .qiqi-log {
+  padding: 12px;
+}
+.qiqi-reading:not(.qiqi-expanded) .qiqi-empty {
+  margin: 10px auto;
+  font-size: 12px;
+}
+.qiqi-reading:not(.qiqi-expanded) .qiqi-empty h3 {
+  margin: 6px 0;
+  font-size: 15px;
+}
+.qiqi-reading:not(.qiqi-expanded) .qiqi-message {
+  margin-bottom: 14px;
+}
+.qiqi-reading:not(.qiqi-expanded) .qiqi-composer {
+  padding: 9px 12px 10px;
+  gap: 6px;
+  max-height: 62%;
+}
+.qiqi-reading:not(.qiqi-expanded) textarea {
+  min-height: 56px;
+  padding: 7px 10px;
+  resize: none;
+}
+.qiqi-reading:not(.qiqi-expanded) .qiqi-context {
+  margin-top: 0;
+  padding: 5px 8px;
+}
+.qiqi-reading:not(.qiqi-expanded) .qiqi-source-permission {
+  min-height: 34px;
+  font-size: 12px;
+}
+.qiqi-reading:not(.qiqi-expanded) .qiqi-prompts button {
+  padding: 4px 6px;
+}
+.qiqi-island {
+  position: fixed;
+  inset: 0;
+  bottom: auto;
+  height: 100dvh;
+  box-sizing: border-box;
+  z-index: 1040;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 16px;
+  pointer-events: none;
+}
+/* Desktop has a 61px reading toolbar and a 29px document status footer. */
+.qiqi-island.qiqi-above-document {
+  padding-bottom: calc(61px + 29px + 16px + env(safe-area-inset-bottom));
+}
+.qiqi-island.qiqi-above-focus {
+  padding-bottom: calc(60px + env(safe-area-inset-bottom));
+}
+.qiqi-island-actions {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-float);
+  pointer-events: auto;
+}
+.qiqi-island-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.qiqi-island-actions small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.qiqi-island-actions button:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -4px;
+}
+@media (max-width: 600px) {
+  .qiqi-reading:not(.qiqi-expanded) {
+    padding: 0;
+  }
+  .qiqi-reading:not(.qiqi-expanded) .qiqi-panel {
+    width: 100%;
+    height: 56%;
+    border-bottom: 0;
+    border-radius: 22px 22px 0 0;
+  }
+  .qiqi-reading.qiqi-keyboard:not(.qiqi-expanded) .qiqi-panel {
+    height: calc(100% - 44px);
+  }
+  .qiqi-island {
+    padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+  }
+  .qiqi-island.qiqi-above-document {
+    padding-bottom: calc(66px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 760px) {
+  .qiqi-island.qiqi-above-navigation {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 540px) {
+  .qiqi-reading:not(.qiqi-expanded) .qiqi-panel {
+    height: calc(100% - 48px);
   }
 }

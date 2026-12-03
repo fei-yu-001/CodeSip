@@ -1400,7 +1400,15 @@ export default function App() {
           七七
         </button>
       </nav>
-      <QiqiHost key={user.id} userId={user.id} notify={notify} />
+      <QiqiHost
+        key={user.id}
+        userId={user.id}
+        reading={!!route.id && !!route.file}
+        bottomControls={
+          !route.id ? 'navigation' : focused ? 'focus' : isMarkdown ? 'document' : undefined
+        }
+        notify={notify}
+      />
       {themeMenuOpen &&
         createPortal(
           <ReadingThemeMenu

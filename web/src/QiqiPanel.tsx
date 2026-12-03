@@ -1,7 +1,19 @@
 import QiqiEditPreview from './QiqiEditPreview';
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Copy, MessageCircle, Plus, Send, Settings2, Square, Trash2, X } from 'lucide-react';
+import {
+  ChevronDown,
+  Copy,
+  Maximize2,
+  MessageCircle,
+  Minimize2,
+  Plus,
+  Send,
+  Settings2,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useDismissibleLayer } from './readerNavigation';
 import { useAnnotations, type Annotation } from './readerState';
 import { onPrivateDataCleared } from './data/session';
@@ -9,6 +21,7 @@ import { type QiqiContext, type QiqiMessage } from './qiqiChat';
 import QiqiSettings from './QiqiSettings';
 import { useQiqiChat } from './useQiqiChat';
 import { useUpdateGuard } from './useUpdateGuard';
+import { useQiqiViewport } from './useQiqiViewport';
 import './qiqi.css';
 
 const QiqiAnswer = lazy(() => import('./QiqiAnswer'));
@@ -112,14 +125,22 @@ export default function QiqiPanel({
   userId,
   notify,
   launch,
+  bottomControls,
 }: {
   userId: string;
-  launch: { context?: QiqiContext; nonce: number };
+  launch: { context?: QiqiContext; reading: boolean; nonce: number };
+  bottomControls?: 'document' | 'focus' | 'navigation';
   notify: (message: string) => void;
 }) {
   const chat = useQiqiChat(userId);
   const { config, conversations, current, running, activity, error, storageError, setError } = chat;
   const [open, setOpen] = useState(false);
+  const [reading, setReading] = useState(launch.reading);
+  const [expanded, setExpanded] = useState(false);
+  const [minimized, setMinimized] = useState(false);
+  const visible = open && !minimized;
+  const modal = !reading || expanded;
+  const viewport = useQiqiViewport(open);
   const [settings, setSettings] = useState(false);
   const [input, setInput] = useState('');
   const [context, setContext] = useState<QiqiContext>();
@@ -138,11 +159,12 @@ export default function QiqiPanel({
   const close = () => {
     chat.stop();
     setOpen(false);
+    setMinimized(false);
     setSettings(false);
     setReply(undefined);
     setConfirmDelete(undefined);
   };
-  useDismissibleLayer(open, close);
+  useDismissibleLayer(visible, close);
   useEffect(() => {
     validSession.current = true;
     const cleanup = onPrivateDataCleared(() => {
@@ -167,14 +189,22 @@ export default function QiqiPanel({
       setReply(undefined);
       setError('');
     }
+    setReading(launch.reading);
+    setExpanded(false);
+    setMinimized(false);
     setOpen(true);
   }, [launch]);
   useEffect(() => {
-    if (!open) return;
+    if (!visible) return;
     const previous = document.activeElement as HTMLElement | null;
-    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    // A reading question must not summon the mobile keyboard or scroll the source.
+    const frame = requestAnimationFrame(() =>
+      (modal ? inputRef.current || dialogRef.current : dialogRef.current)?.focus({
+        preventScroll: true,
+      }),
+    );
     const key = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab') return;
+      if (!modal || event.key !== 'Tab') return;
       const focusable = Array.from(
         dialogRef.current?.querySelectorAll<HTMLElement>(
           'button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary,a[href]',
@@ -200,13 +230,13 @@ export default function QiqiPanel({
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener('keydown', key);
-      previous?.focus({ preventScroll: true });
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
-  }, [open]);
+  }, [visible, modal]);
   useEffect(() => {
-    if (nearBottom.current && logRef.current)
+    if (visible && nearBottom.current && logRef.current)
       logRef.current.scrollTop = logRef.current.scrollHeight;
-  }, [current.messages, open, current.id, settings, reply]);
+  }, [current.messages, visible, current.id, settings, reply]);
   useUpdateGuard(
     running
       ? '七七正在回答，请先停止生成'
@@ -274,13 +304,19 @@ export default function QiqiPanel({
     <>
       {open &&
         createPortal(
-          <div className="qiqi-scrim" onClick={close}>
+          <div
+            className={`qiqi-scrim ${reading ? 'qiqi-reading' : ''} ${expanded ? 'qiqi-expanded' : ''} ${viewport.keyboardOpen ? 'qiqi-keyboard' : ''}`}
+            style={viewport.style}
+            hidden={minimized}
+            onClick={modal ? close : undefined}
+          >
             <section
               ref={dialogRef}
               className="qiqi-panel"
               role="dialog"
-              aria-modal="true"
+              aria-modal={modal}
               aria-label="七七"
+              tabIndex={-1}
               onClick={(event) => event.stopPropagation()}
             >
               <header className="qiqi-header">
@@ -309,6 +345,29 @@ export default function QiqiPanel({
                 >
                   <Settings2 size={18} />
                 </button>
+                {reading && (
+                  <>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={expanded ? '返回半屏对话' : '展开完整对话'}
+                      onClick={() => {
+                        setExpanded(!expanded);
+                        setConfirmDelete(undefined);
+                      }}
+                    >
+                      {expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="收起七七"
+                      onClick={() => setMinimized(true)}
+                    >
+                      <ChevronDown size={19} />
+                    </button>
+                  </>
+                )}
                 <button type="button" className="icon-button" aria-label="关闭七七" onClick={close}>
                   <X size={19} />
                 </button>
@@ -336,7 +395,7 @@ export default function QiqiPanel({
                 />
               ) : (
                 <>
-                  <div className="qiqi-history">
+                  <div className="qiqi-history" hidden={!modal}>
                     <label>
                       对话
                       <select
@@ -406,8 +465,11 @@ export default function QiqiPanel({
                       <div className="qiqi-empty">
                         <MessageCircle size={30} />
                         <h3>一起读懂这一段</h3>
-                        <p>直接聊天，或从选区、批注里点击「问七七」，把相关内容带到这里。</p>
-                        <p>对话记录保存在此设备。</p>
+                        <p>
+                          {reading
+                            ? '边看原文边问，收起后也能继续回答。'
+                            : '从选区或批注里点击「问七七」，一起读懂相关内容。'}
+                        </p>
                       </div>
                     )}
                     {current.messages.map((message) => (
@@ -551,7 +613,7 @@ export default function QiqiPanel({
                       ref={inputRef}
                       aria-label="给七七的消息"
                       placeholder="问问七七…"
-                      rows={3}
+                      rows={reading && !expanded ? 2 : 3}
                       maxLength={20000}
                       value={input}
                       onChange={(event) => setInput(event.target.value)}
@@ -588,6 +650,36 @@ export default function QiqiPanel({
                 </>
               )}
             </section>
+          </div>,
+          document.body,
+        )}
+      {open &&
+        minimized &&
+        createPortal(
+          <div
+            className={`qiqi-island${bottomControls ? ` qiqi-above-${bottomControls}` : ''}`}
+            role="region"
+            aria-label="七七阅读助手"
+            style={viewport.style}
+          >
+            <div className="qiqi-island-actions">
+              <button type="button" aria-label="展开七七" onClick={() => setMinimized(false)}>
+                <MessageCircle size={17} />
+                <span>七七</span>
+                <small>
+                  {running
+                    ? '正在回答…'
+                    : error
+                      ? '回答未完成'
+                      : last?.role === 'assistant'
+                        ? '查看回答'
+                        : '继续对话'}
+                </small>
+              </button>
+              <button type="button" aria-label="关闭七七" onClick={close}>
+                <X size={16} />
+              </button>
+            </div>
           </div>,
           document.body,
         )}
