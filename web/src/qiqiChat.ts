@@ -78,6 +78,13 @@ export function openQiqi() {
 export function askQiqi(context: QiqiContext) {
   window.dispatchEvent(new CustomEvent('codesip:ask-qiqi', { detail: qiqiContext(context) }));
 }
+export function resumeQiqi(conversationId: string, context: QiqiContext) {
+  window.dispatchEvent(
+    new CustomEvent('codesip:resume-qiqi', {
+      detail: { conversationId, context: qiqiContext(context) },
+    }),
+  );
+}
 const prefix = (userId: string) => `codesip:qiqi:v1:${encodeURIComponent(userId)}`;
 export function loadQiqiConfig(storage: Storage, userId: string): QiqiConfig {
   try {
@@ -160,6 +167,8 @@ export function saveQiqiConversations(
   conversations: QiqiConversation[],
 ) {
   storage.setItem(`${prefix(userId)}:conversations`, JSON.stringify(conversations));
+  if (typeof window !== 'undefined')
+    window.dispatchEvent(new CustomEvent('codesip:qiqi-saved', { detail: { userId } }));
 }
 export function qiqiMessages(messages: QiqiMessage[]) {
   const history = messages.filter(

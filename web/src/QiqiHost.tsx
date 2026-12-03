@@ -15,6 +15,7 @@ export default function QiqiHost({
 }) {
   const [launch, setLaunch] = useState<{
     context?: QiqiContext;
+    conversationId?: string;
     reading: boolean;
     nonce: number;
   }>();
@@ -26,9 +27,17 @@ export default function QiqiHost({
       if (context?.identity.userId === userId)
         setLaunch({ context, reading: true, nonce: ++nonce });
     };
+    const resume = (event: Event) => {
+      const detail = (event as CustomEvent<{ conversationId: string; context: QiqiContext }>)
+        .detail;
+      if (detail?.context?.identity.userId === userId && typeof detail.conversationId === 'string')
+        setLaunch({ ...detail, reading: true, nonce: ++nonce });
+    };
+    window.addEventListener('codesip:resume-qiqi', resume);
     window.addEventListener('codesip:open-qiqi', open);
     window.addEventListener('codesip:ask-qiqi', attach);
     return () => {
+      window.removeEventListener('codesip:resume-qiqi', resume);
       window.removeEventListener('codesip:open-qiqi', open);
       window.removeEventListener('codesip:ask-qiqi', attach);
     };

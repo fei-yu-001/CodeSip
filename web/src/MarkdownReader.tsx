@@ -118,6 +118,7 @@ export default function MarkdownReader({
   });
   useDismissibleLayer(settingsOpen, () => setSettingsOpen(false));
   const [codeOnly, setCodeOnly] = useState(false);
+  const [referenceLines, setReferenceLines] = useState<number[]>([]);
   const [target, setTarget] = useState<AnnotationTarget | null>(null);
   const articleRef = useRef<HTMLElement>(null);
   const identity = { userId: user.id, libraryId: manifest.library.id, path };
@@ -152,6 +153,22 @@ export default function MarkdownReader({
     document.addEventListener('selectionchange', selection);
     return () => document.removeEventListener('selectionchange', selection);
   }, []);
+  useEffect(() => {
+    const content = articleRef.current?.querySelector('.markdown-content');
+    if (!content) return;
+    const blocks = [...content.querySelectorAll<HTMLElement>('[data-source-line]')];
+    const marked: HTMLElement[] = [];
+    for (const line of referenceLines) {
+      const block = blocks.filter((node) => Number(node.dataset.sourceLine) <= line).at(-1);
+      if (block && !marked.includes(block)) {
+        block.dataset.readingReference = 'true';
+        marked.push(block);
+      }
+    }
+    return () => {
+      for (const block of marked) delete block.dataset.readingReference;
+    };
+  }, [referenceLines, parsed.chunks]);
   const selectedTarget = () => {
     const article = articleRef.current;
     const top = article?.getBoundingClientRect().top || 0;
@@ -352,18 +369,20 @@ export default function MarkdownReader({
             </p>
           )
         )}
-        <AnnotationPanel
-          identity={identity}
-          sourceHash={sourceHash}
-          editable={canEdit}
-          jumpTo={(destination) => navigate(path, destination.line)}
-          target={active ? target : null}
-          setTarget={setTarget}
-          notify={notify}
-          listOpen={active && listOpen}
-          closeList={() => setListOpen(false)}
-        />
       </article>
+      <AnnotationPanel
+        active={active}
+        onReferenceLines={setReferenceLines}
+        identity={identity}
+        sourceHash={sourceHash}
+        editable={canEdit}
+        jumpTo={(destination) => navigate(path, destination.line)}
+        target={active ? target : null}
+        setTarget={setTarget}
+        notify={notify}
+        listOpen={active && listOpen}
+        closeList={() => setListOpen(false)}
+      />
       <nav className="reading-actions" aria-label="阅读操作">
         <button
           type="button"

@@ -256,7 +256,10 @@ export function useQiqiChat(userId: string) {
       return true;
     },
     selectChat(id: string) {
-      if (!controller.current) setActiveId(id);
+      if (controller.current || !conversations.some((value) => value.id === id)) return false;
+      setActiveId(id);
+      setError('');
+      return true;
     },
     deleteChat(id: string) {
       if (controller.current) return;

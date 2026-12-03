@@ -9,6 +9,7 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import { MessageCircle, MessageSquarePlus } from 'lucide-react';
 import { AnnotationPanel, type AnnotationTarget } from './AnnotationPanel';
 import './code-reader.css';
+import { readingCodeMarks, setReadingReferenceLines } from './readingCodeMarks';
 import { askQiqi } from './qiqiChat';
 import {
   readerKey,
@@ -48,10 +49,21 @@ function readCodeViewport(view: EditorView): CodeViewport | null {
   if (!scroller.clientWidth || !scroller.clientHeight) return null;
   const bounds = scroller.getBoundingClientRect();
   const gutterWidth = view.dom.querySelector('.cm-gutters')?.getBoundingClientRect().width || 0;
-  const position = view.posAtCoords({
+  const point = {
     x: bounds.left + gutterWidth + 9,
     y: bounds.top + Math.min(view.defaultLineHeight / 2, scroller.clientHeight / 2),
-  });
+  };
+  // In the leading between wrapped rows, CodeMirror's nearest-position lookup
+  // can choose the next row while the browser still points at the visible row.
+  // Anchor the actual DOM character first so changing the wrap width cannot
+  // amplify that one-row difference over successive font-size changes.
+  const owner = view.dom.ownerDocument;
+  const caret = owner.caretPositionFromPoint?.(point.x, point.y);
+  const range = !caret ? owner.caretRangeFromPoint?.(point.x, point.y) : null;
+  const node = caret?.offsetNode ?? range?.startContainer;
+  const offset = caret?.offset ?? range?.startOffset;
+  const position =
+    node && view.contentDOM.contains(node) ? view.posAtDOM(node, offset) : view.posAtCoords(point);
   if (position === null) return null;
   const coordinates = view.coordsAtPos(position, 1);
   if (!coordinates) return null;
@@ -300,6 +312,8 @@ export default function CodeReader({
     theme: new Compartment(),
     typography: new Compartment(),
   });
+  const [referenceLines, setReferenceLines] = useState<number[]>([]);
+  const [referenceRequest, setReferenceRequest] = useState<{ line: number }>();
   const [activeLine, setActiveLine] = useState(line || 1);
   const [target, setTarget] = useState<AnnotationTarget | null>(null);
   const selectedTarget = () => {
@@ -336,6 +350,7 @@ export default function CodeReader({
         doc: text,
         extensions: [
           basicSetup,
+          readingCodeMarks((line) => setReferenceRequest({ line })),
           EditorState.readOnly.of(true),
           EditorState.tabSize.of(4),
           EditorView.editable.of(false),
@@ -418,6 +433,9 @@ export default function CodeReader({
       active,
     );
   }, [active, dark, wrap, fontSize, text, path, positionKey]);
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: setReadingReferenceLines.of(referenceLines) });
+  }, [referenceLines, text, path, positionKey]);
   const lastJump = useRef<{ line: number; jump: number; text: string } | null>(null);
   useEffect(() => {
     if (!active || line === undefined) return;
@@ -473,9 +491,11 @@ export default function CodeReader({
         <button
           type="button"
           className="code-annotate-btn"
-          onClick={() =>
-            setTarget({ line: activeLine, snippet: text.split('\n')[activeLine - 1]?.trim() || '' })
-          }
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => {
+            const value = selectedTarget();
+            setTarget({ ...value, snippet: value.snippet.slice(0, 2000) });
+          }}
         >
           <MessageSquarePlus size={14} />
           <span>添加标注</span>
@@ -497,12 +517,12 @@ export default function CodeReader({
         sourceHash={sourceHash}
         notify={notify}
         code
+        active={active}
+        onReferenceLines={setReferenceLines}
+        referenceRequest={referenceRequest}
         jumpTo={(destination) => scrollToLine(destination.line)}
         target={active ? target : null}
-        setTarget={(next) => {
-          if (next) scrollToLine(next.line);
-          setTarget(next);
-        }}
+        setTarget={setTarget}
       />
     </div>
   );

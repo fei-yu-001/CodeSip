@@ -1,0 +1,266 @@
+/* Reserve a small, stable margin before the first note is added. Creating or
+   expanding a comment must not reflow the source or change its scroll width. */
+.reader-panel .code-reader-container,
+.reader-panel .markdown-reader {
+  --reading-margin-width: 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--reading-margin-width);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.code-reader-container > .code-reader-toolbar {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.code-reader-container > .code-reader {
+  grid-column: 1;
+  grid-row: 2;
+}
+.markdown-reader > .reading-copy-status {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+.markdown-reader > article.markdown {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+}
+.markdown-reader > .reading-actions {
+  grid-column: 1 / -1;
+  grid-row: 3;
+}
+.reader-panel .reader-annotations.reader-margin {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 8px 4px 70px;
+  border: 0;
+  border-left: 1px solid var(--border-hairline);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  background: var(--bg-surface);
+}
+.reader-margin-heading {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 10px;
+  color: var(--text-secondary);
+}
+.reader-margin .annotations-pills {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.reader-margin .annotation-pill,
+.reader-margin .reader-explanation-pin {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 2px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--accent-primary);
+  background: var(--accent-soft);
+  cursor: pointer;
+}
+.reader-margin .reader-explanation-pin {
+  background: var(--bg-surface-muted);
+}
+.reader-margin button[aria-expanded='true'] {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+.reader-margin button:focus-visible {
+  outline: 2px solid var(--accent-primary);
+}
+.reader-margin-status {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  top: 5px;
+  right: 5px;
+  background: var(--accent-primary);
+}
+.reader-margin .status-conflict .reader-margin-status {
+  background: #bd6044;
+}
+.reader-margin-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.reader-margin .legacy-annotations-button {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.reader-margin p[role='alert'] {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.cm-reading-reference {
+  background-color: var(--accent-soft);
+}
+.cm-reading-reference-gutter {
+  box-shadow: inset 3px 0 var(--accent-primary);
+  color: var(--accent-primary);
+  cursor: pointer;
+}
+.markdown-content [data-reading-reference] {
+  box-shadow: -3px 0 var(--accent-primary);
+  background: var(--accent-soft);
+}
+.annotation-float-layer {
+  position: fixed;
+  inset: 0;
+  bottom: auto;
+  height: 100dvh;
+  box-sizing: border-box;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 16px 76px 106px 16px;
+  pointer-events: none;
+}
+.annotation-float-layer .bottom-sheet-backdrop {
+  pointer-events: auto;
+}
+.annotation-float-layer > .annotation-side-card,
+.annotation-float-layer > .reading-explanation-card {
+  position: relative;
+  inset: auto;
+  z-index: 1000;
+  width: min(420px, 100%);
+  max-height: 80%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-float);
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  animation: none;
+}
+.annotation-side-card .drawer-actions,
+.reading-explanation-card .drawer-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.annotation-side-card .drawer-snippet {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 110px;
+  overflow: auto;
+}
+.reading-explanation-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.reading-explanation-card .drawer-header {
+  margin: 0;
+  flex-shrink: 0;
+}
+.reading-explanation-source {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.reading-explanation-source summary {
+  cursor: pointer;
+  min-height: 28px;
+}
+.reading-explanation-source pre {
+  max-height: 100px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.reading-explanation-question {
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+.reading-explanation-answer {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.8;
+}
+.reading-explanation-answer pre {
+  max-width: 100%;
+  overflow: auto;
+  white-space: pre;
+  padding: 8px;
+  background: var(--code-bg);
+}
+.reading-explanation-answer table {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+}
+.reading-explanation-answer th,
+.reading-explanation-answer td {
+  border: 1px solid var(--border-hairline);
+  padding: 6px 8px;
+  min-width: 80px;
+}
+.reading-explanation-card footer {
+  flex-shrink: 0;
+}
+@media (max-width: 760px) {
+  .reader-panel .code-reader-container,
+  .reader-panel .markdown-reader {
+    --reading-margin-width: 52px;
+  }
+  .reader-panel .reader-annotations.reader-margin {
+    padding: 6px 2px 70px;
+  }
+  .annotation-float-layer {
+    padding: 0 52px calc(66px + env(safe-area-inset-bottom)) 6px;
+  }
+  .annotation-float-layer > .annotation-side-card,
+  .annotation-float-layer > .reading-explanation-card {
+    max-height: 60%;
+    padding: 12px;
+    border-radius: 14px;
+  }
+  .annotation-side-card .drawer-actions .button,
+  .reading-explanation-card .drawer-actions .button {
+    padding: 8px 10px;
+    min-height: 40px;
+    font-size: 12px;
+  }
+}
+@media (max-height: 540px) {
+  .annotation-float-layer {
+    padding-top: 38px;
+    padding-bottom: 8px;
+  }
+  .annotation-float-layer > .annotation-side-card,
+  .annotation-float-layer > .reading-explanation-card {
+    max-height: 100%;
+  }
+}

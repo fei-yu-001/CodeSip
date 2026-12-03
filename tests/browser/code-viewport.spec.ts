@@ -127,11 +127,18 @@ async function expectContained(page: Page, wrapped: boolean) {
     const view = element.getBoundingClientRect();
     const surface = element.querySelector('.cm-scroller')!;
     const body = element.closest('.document-body')!.getBoundingClientRect();
+    const margin = element
+      .closest('.reader-panel')!
+      .querySelector('.reader-margin')!
+      .getBoundingClientRect();
     return {
       pageWidth: document.documentElement.scrollWidth,
       windowWidth: innerWidth,
       readerWidth: view.width,
       bodyWidth: body.width,
+      marginWidth: margin.width,
+      marginLeft: margin.left,
+      readerRight: view.right,
       bottom: view.bottom,
       bodyBottom: body.bottom,
       scrollWidth: surface.scrollWidth,
@@ -140,7 +147,14 @@ async function expectContained(page: Page, wrapped: boolean) {
     };
   });
   expect(geometry.pageWidth).toBeLessThanOrEqual(geometry.windowWidth + 1);
-  expect(Math.abs(geometry.readerWidth - geometry.bodyWidth)).toBeLessThan(2);
+  // The permanent comment margin shares the reader row. Both columns together
+  // fill the document body, with no unexplained gap or overlap.
+  expect(Math.abs(geometry.readerWidth + geometry.marginWidth - geometry.bodyWidth)).toBeLessThan(
+    2,
+  );
+  expect(Math.abs(geometry.marginLeft - geometry.readerRight)).toBeLessThan(2);
+  expect(geometry.marginWidth).toBeGreaterThanOrEqual(48);
+  expect(geometry.marginWidth).toBeLessThanOrEqual(64);
   expect(geometry.bottom).toBeLessThanOrEqual(geometry.bodyBottom + 1);
   expect(geometry.transform).toBe('none');
   if (wrapped) expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
@@ -330,7 +344,8 @@ test('zoom preserves selection, copying, annotations, folds and each mounted fil
   await panel(page).getByRole('button', { name: '添加标注', exact: true }).click();
   const annotation = page.getByRole('dialog', { name: '添加批注', exact: true });
   await expect(annotation).toContainText('代码批注 · 第 1 行');
-  await expect(annotation.locator('.drawer-snippet')).toHaveText('export function kept() {');
+  // An explicit selection is the annotation excerpt, rather than the whole line.
+  await expect(annotation.locator('.drawer-snippet')).toHaveText(selected.trim());
   await annotation
     .getByRole('textbox', { name: '批注内容', exact: true })
     .fill('Synthetic viewport annotation');

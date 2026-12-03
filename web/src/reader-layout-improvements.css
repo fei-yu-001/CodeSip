@@ -88,7 +88,9 @@
     outline-offset: 3px;
   }
   /* Keep bottom code annotations clickable beside the directory shortcut. */
-  .app.reading:not(.reading-focused) .code-reader-container > .reader-annotations {
+  .app.reading:not(.reading-focused)
+    .code-reader-container
+    > .reader-annotations:not(.reader-margin) {
     min-height: 68px;
     padding-left: 104px;
   }

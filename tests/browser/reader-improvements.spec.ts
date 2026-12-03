@@ -1,4 +1,4 @@
-import { readerControl } from './reader-controls';
+import { closeReaderTools, readerControl } from './reader-controls';
 import {
   test,
   expect,
@@ -476,6 +476,8 @@ test('server annotations reach a new device, failed saves stay local and open-ed
   await syncNow(page);
   await rejectedRetry;
   await expect(page.locator('.annotation-pill.status-pending')).toContainText('服务失败也不能丢失');
+  // The note now sits in the upper margin, behind the open mobile tools menu.
+  await closeReaderTools(page);
   await page.locator('.reader-panel:not([hidden]) .annotation-pill').click();
   await expect(page.getByRole('button', { name: '立即重试同步' })).toBeVisible();
   await page.unroute(writes);
@@ -502,6 +504,7 @@ test('server annotations reach a new device, failed saves stay local and open-ed
     });
     await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
     await (await readerControl(page, '同步')).click();
+    await closeReaderTools(page);
     await page.locator('.reader-panel:not([hidden]) .annotation-pill').click();
     await page.getByRole('textbox', { name: '批注内容' }).fill('编辑器里尚未提交的本机草稿');
     const existing = (await list())[0];

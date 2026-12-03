@@ -1,5 +1,13 @@
 import QiqiEditPreview from './QiqiEditPreview';
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronDown,
@@ -128,7 +136,7 @@ export default function QiqiPanel({
   bottomControls,
 }: {
   userId: string;
-  launch: { context?: QiqiContext; reading: boolean; nonce: number };
+  launch: { context?: QiqiContext; conversationId?: string; reading: boolean; nonce: number };
   bottomControls?: 'document' | 'focus' | 'navigation';
   notify: (message: string) => void;
 }) {
@@ -181,8 +189,25 @@ export default function QiqiPanel({
       cleanup();
     };
   }, [userId]);
-  useEffect(() => {
+  // Replace the source card in the same commit. Deferring this to a passive
+  // effect can let its queued history.back() close the newly opened chat.
+  useLayoutEffect(() => {
     if (!validSession.current) return;
+    if (launch.conversationId) {
+      if (input.trim() || running || settings || reply) {
+        setError('请先处理当前对话中的草稿或回答，再打开这条解释');
+        setOpen(true);
+        setMinimized(false);
+        return;
+      }
+      if (launch.conversationId !== current.id && !chat.selectChat(launch.conversationId)) {
+        setError('这段对话已删除，请重新引用原文提问');
+        setOpen(true);
+        setMinimized(false);
+        return;
+      }
+      nearBottom.current = true;
+    }
     if (launch.context) {
       setContext({ ...launch.context, allowSourceRead: false, allowDocumentEdit: false });
       setSettings(false);
