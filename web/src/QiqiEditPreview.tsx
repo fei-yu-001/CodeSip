@@ -1,0 +1,61 @@
+import { useState } from 'react';
+import type { QiqiEditProposal } from './qiqiDocumentEdits';
+import { sessionSignal } from './data/session';
+export default function QiqiEditPreview({
+  proposal,
+  close,
+  notify,
+}: {
+  proposal: QiqiEditProposal;
+  close: () => void;
+  notify: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <section className="qiqi-edit-preview" aria-label="七七文档修改">
+      <h3>确认文档修改</h3>
+      <p>
+        {proposal.path} · 第 {proposal.line} 行
+      </p>
+      <p>{proposal.summary}</p>
+      <div className="qiqi-edit-diff">
+        <div>
+          <strong>修改前</strong>
+          <pre>{proposal.oldText}</pre>
+        </div>
+        <div>
+          <strong>修改后</strong>
+          <pre>{proposal.newText || '（删除此片段）'}</pre>
+        </div>
+      </div>
+      <p>确认后保存到本机“我的编辑版”，点击同步后上传。</p>
+      {error && <p role="alert">{error}</p>}
+      <div className="qiqi-actions">
+        <button type="button" className="button secondary" disabled={busy} onClick={close}>
+          放弃修改
+        </button>
+        <button
+          type="button"
+          className="button primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError('');
+            try {
+              await proposal.apply(sessionSignal());
+              notify('已保存到本机编辑版，等待同步');
+              close();
+            } catch (cause) {
+              setError(cause instanceof Error ? cause.message : '未能保存修改');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          确认保存编辑版
+        </button>
+      </div>
+    </section>
+  );
+}

@@ -7,10 +7,20 @@
     <meta name="description" content="CodeSip · 饭后溜溜码。把代码和知识，装进口袋。" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="stylesheet" href="/startup.css" />
     <title>CodeSip · 饭后溜溜码</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="startup" aria-label="CodeSip 正在启动">
+        <div class="startup-content">
+          <img class="startup-art" src="/art/reading-desk.webp" width="640" height="391" alt="" />
+          <div class="startup-wordmark">CodeSip</div>
+          <p class="startup-status" role="status">正在打开阅读空间…</p>
+          <noscript>请启用 JavaScript 后打开阅读器。</noscript>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

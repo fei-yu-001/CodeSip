@@ -43,7 +43,8 @@ export function displacementMap(width: number, height: number, radius: number) {
 export default function GlassEffects() {
   useEffect(() => {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)'),
-      opaque = matchMedia('(prefers-reduced-transparency: reduce)');
+      opaque = matchMedia('(prefers-reduced-transparency: reduce)'),
+      touch = matchMedia('(hover: none), (pointer: coarse)');
     const chromium =
       /Chrome|Chromium|Edg\//.test(navigator.userAgent) && !/Firefox/.test(navigator.userAgent);
     const svg = document.createElementNS(svgNS, 'svg');
@@ -60,8 +61,8 @@ export default function GlassEffects() {
     const selectors =
       '.mobile-nav,.search-input,.topbar,.modal,.button.primary,.button.secondary,.sidebar nav';
     const attach = (el: HTMLElement) => {
-      el.classList.add('liquid');
       if (attached.has(el)) return;
+      el.classList.add('liquid');
       const id = `codesip-glass-${++counter}`;
       const filter = document.createElementNS(svgNS, 'filter');
       filter.id = id;
@@ -85,10 +86,11 @@ export default function GlassEffects() {
       const update = () => {
         const rect = el.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
-        const key = `${Math.ceil(rect.width)}:${Math.ceil(rect.height)}:${opaque.matches}`;
+        const flat = opaque.matches || touch.matches;
+        const key = `${Math.ceil(rect.width)}:${Math.ceil(rect.height)}:${flat}`;
         if (size === key) return;
         size = key;
-        if (chromium && CSS.supports('backdrop-filter', 'url(#codesip-probe)') && !opaque.matches) {
+        if (chromium && CSS.supports('backdrop-filter', 'url(#codesip-probe)') && !flat) {
           const map = displacementMap(
             rect.width,
             rect.height,
@@ -101,8 +103,8 @@ export default function GlassEffects() {
           el.style.setProperty('--glass-filter', `url(#${id}) blur(.35px)`);
           el.dataset.optics = 'refraction';
         } else {
-          el.style.setProperty('--glass-filter', opaque.matches ? 'none' : 'blur(14px)');
-          el.dataset.optics = opaque.matches ? 'opaque' : 'frosted';
+          el.style.setProperty('--glass-filter', flat ? 'none' : 'blur(14px)');
+          el.dataset.optics = flat ? 'opaque' : 'frosted';
         }
       };
       const resize = new ResizeObserver(() => {
@@ -112,7 +114,7 @@ export default function GlassEffects() {
       resize.observe(el);
       update();
       const move = (event: PointerEvent) => {
-        if (reduced.matches) return;
+        if (reduced.matches || touch.matches) return;
         const box = el.getBoundingClientRect();
         el.style.setProperty(
           '--glint-x',
@@ -125,6 +127,7 @@ export default function GlassEffects() {
         update();
       };
       opaque.addEventListener('change', change);
+      touch.addEventListener('change', change);
       attached.set(el, {
         filter,
         resize,
@@ -132,6 +135,7 @@ export default function GlassEffects() {
           clearTimeout(timer);
           el.removeEventListener('pointermove', move);
           opaque.removeEventListener('change', change);
+          touch.removeEventListener('change', change);
         },
       });
     };
@@ -165,7 +169,7 @@ export default function GlassEffects() {
       });
     const down = (event: PointerEvent) => {
       const target = (event.target as HTMLElement).closest<HTMLElement>('.mobile-nav>button');
-      if (!target || target.querySelector('.lucide-log-out,.lucide-moon,.lucide-sun')) return;
+      if (!target || target.hasAttribute('aria-haspopup')) return;
       const nav = target.parentElement!;
       const selected = nav.querySelector<HTMLElement>('button.active') || target;
       gesture = {

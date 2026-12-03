@@ -1,0 +1,92 @@
+/* Also styles the first HTML paint before React or account requests finish. */
+body:has(> #root > .startup) {
+  margin: 0;
+}
+.startup {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  box-sizing: border-box;
+  background: var(--bg-canvas, #f6f3ec);
+  color: var(--text-primary, #2b2927);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+.startup-content {
+  width: min(100%, 360px);
+  text-align: center;
+}
+.startup-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto 24px;
+  mix-blend-mode: multiply;
+  mask-image: radial-gradient(ellipse at center, #000 54%, transparent 74%);
+}
+.startup-wordmark {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+.startup-status {
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 14px 0 0;
+  color: var(--text-secondary, #5c5852);
+}
+.startup-status::before {
+  content: '';
+  display: block;
+  width: 24px;
+  height: 2px;
+  margin: 20px auto;
+  background: var(--accent-primary, #3d6b5e);
+}
+[data-theme='warm-slate'] .startup-art {
+  mix-blend-mode: normal;
+  opacity: 0.85;
+}
+.reader-loading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 32px;
+  color: var(--text-secondary);
+  background: var(--bg-canvas);
+}
+.reader-loading p {
+  margin: 0;
+  font-size: 14px;
+}
+.reader-loading-page {
+  width: 84px;
+  padding: 20px 16px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  background: var(--bg-surface);
+}
+.reader-loading-page i {
+  display: block;
+  height: 3px;
+  margin-bottom: 10px;
+  border-radius: 2px;
+  background: var(--accent-border);
+}
+.reader-loading-page i:first-child {
+  width: 55%;
+  height: 5px;
+  margin-bottom: 16px;
+}
+.reader-loading-page i:last-child {
+  width: 70%;
+  margin-bottom: 0;
+}

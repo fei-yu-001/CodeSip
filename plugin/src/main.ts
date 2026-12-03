@@ -32,6 +32,7 @@ export default class CodeSipSync extends Plugin {
   pending = false;
   disposed = false;
   lastResult = '尚未同步';
+  lastError = '';
   async onload() {
     this.settings = { ...defaults, ...(await this.loadData()) };
     this.status = this.addStatusBarItem();
@@ -65,9 +66,10 @@ export default class CodeSipSync extends Plugin {
     this.disposed = true;
     if (this.timer) window.clearTimeout(this.timer);
   }
-  updateStatus(text: string) {
+  updateStatus(text: string, detail = '') {
     this.lastResult = text;
     this.status?.setText(`CodeSip · ${text}`);
+    if (this.status) this.status.title = detail;
   }
   async persist() {
     await this.saveData(this.settings);
@@ -114,6 +116,9 @@ export default class CodeSipSync extends Plugin {
         throw new Error(
           '这个连接已绑定其他笔记库或目录。请在 CodeSip 新建笔记库并生成连接，避免覆盖已有内容',
         );
+      const selectedFolder = folder ? this.app.vault.getAbstractFileByPath(folder) : undefined;
+      if (folder && (!selectedFolder || selectedFolder instanceof TFile))
+        throw new Error('找不到同步目录，请在设置中选择笔记库内已有的文件夹');
       const manifest = await this.request<RemoteManifest>(
         `/api/libraries/${this.settings.libraryId}/manifest`,
       );
@@ -131,22 +136,28 @@ export default class CodeSipSync extends Plugin {
         (file) =>
           file.extension.toLowerCase() === 'md' && (!folder || file.path.startsWith(folder + '/')),
       );
+      if (!notes.length && this.settings.bindingId !== bindingId)
+        throw new Error('所选目录没有 Markdown 笔记，请检查目录后重新同步');
       const wanted = new Map<string, TFile>();
       for (const note of notes) {
         wanted.set(note.path, note);
         const metadata = this.app.metadataCache.getFileCache(note);
         for (const link of [...(metadata?.embeds || []), ...(metadata?.links || [])]) {
-          const dest = this.app.metadataCache.getFirstLinkpathDest(link.link, note.path);
+          const raw = link.link.split('#')[0].trim();
+          if (!raw) continue;
+          let target = raw;
+          try {
+            target = decodeURIComponent(raw);
+          } catch {
+            // Keep raw link path when percent-encoding is malformed.
+          }
+          const dest =
+            this.app.metadataCache.getFirstLinkpathDest(raw, note.path) ||
+            (target !== raw ? this.app.metadataCache.getFirstLinkpathDest(target, note.path) : null);
           if (dest && dest.extension.toLowerCase() !== 'md' && pathAllowed(dest.path))
             wanted.set(dest.path, dest);
         }
       }
-      for (const file of all)
-        if (
-          (!folder || file.path.startsWith(folder + '/')) &&
-          /^(png|jpe?g|gif|webp|avif|svg|pdf)$/i.test(file.extension)
-        )
-          wanted.set(file.path, file);
       if (wanted.size > 4000) throw new Error('笔记库超过 4000 个文件，请选择较小的目录');
       const remote = new Map(manifest.files.map((file) => [file.path, file.hash]));
       const changed: { path: string; content: string }[] = [];
@@ -159,7 +170,8 @@ export default class CodeSipSync extends Plugin {
         const content = Buffer.from(await this.app.vault.readBinary(file));
         if (file.stat.mtime !== before) throw new Error('笔记正在写入，将在下一次同步重试');
         bytes += content.length;
-        if (bytes > 64 * 1024 * 1024) throw new Error('笔记与附件合计超过 64 MB，请缩小同步范围');
+        if (bytes > 256 * 1024 * 1024)
+          throw new Error('笔记与附件合计超过 256 MB，请缩小同步范围');
         const hash = createHash('sha256').update(content).digest('hex');
         if (remote.get(file.path) !== hash)
           changed.push({ path: file.path, content: content.toString('base64') });
@@ -199,15 +211,20 @@ export default class CodeSipSync extends Plugin {
       this.settings.bindingId = bindingId;
       await this.persist();
       const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      this.lastError = '';
       this.updateStatus(`${time} 已同步`);
       if (manual)
         new Notice(
           `CodeSip 同步完成：更新 ${changed.length} 个文件${mayDelete ? `，删除 ${deleted.length} 个旧副本` : ''}`,
         );
     } catch (error) {
-      this.updateStatus('同步失败');
-      if (manual) new Notice(`CodeSip：${(error as Error).message}`, 8000);
-      console.warn('CodeSip sync failed:', (error as Error).message);
+      const message = (error as Error).message;
+      this.updateStatus('同步失败', message);
+      if (manual || message !== this.lastError) {
+        this.lastError = message;
+        new Notice(`CodeSip：${message}`, 8000);
+      }
+      console.warn('CodeSip sync failed:', message);
     } finally {
       this.running = false;
       if (this.pending && this.settings.automatic && !this.disposed)
@@ -228,7 +245,7 @@ class CodeSipSettings extends PluginSettingTab {
     containerEl.addClass('codesip-sync-settings');
     containerEl.createEl('h2', { text: 'CodeSip · 随身阅读' });
     containerEl.createEl('p', {
-      text: '从 CodeSip 的「连接 Obsidian」复制连接信息，电脑写笔记，手机随时查看。',
+      text: '从 CodeSip 的「设置云端同步」复制连接信息，将电脑笔记上传到服务端，供手机阅读。',
       cls: 'codesip-warning',
     });
     let connection = '';

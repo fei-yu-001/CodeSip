@@ -12,7 +12,7 @@ export interface ImportedFile {
   path: string;
   bytes: Buffer;
 }
-export async function readArchive(buffer: Buffer): Promise<ImportedFile[]> {
+export async function readArchive(buffer: Buffer, preserveRoot = false): Promise<ImportedFile[]> {
   if (buffer.length > MAX_ARCHIVE) throw new ApiError(413, 'ZIP 不得超过 24 MB');
   return new Promise((resolve, reject) => {
     yauzl.fromBuffer(
@@ -50,7 +50,7 @@ export async function readArchive(buffer: Buffer): Promise<ImportedFile[]> {
               total + entry.uncompressedSize > MAX_LIBRARY ||
               files.length >= MAX_FILES
             )
-              throw new ApiError(413, '解压后大小超限：单文件 8 MB，项目 64 MB，最多 4000 个文件');
+              throw new ApiError(413, '解压后大小超限：单文件 8 MB，项目 256 MB，最多 4000 个文件');
             zip.openReadStream(entry, (error, stream) => {
               if (error || !stream) return fail(error || new Error('stream'));
               const chunks: Buffer[] = [];
@@ -79,7 +79,7 @@ export async function readArchive(buffer: Buffer): Promise<ImportedFile[]> {
           if (done) return;
           if (!files.length) return fail(new ApiError(400, 'ZIP 中没有可阅读的文件'));
           const root = files[0].path.split('/')[0];
-          if (files.every((f) => f.path.startsWith(root + '/')))
+          if (!preserveRoot && files.every((f) => f.path.startsWith(root + '/')))
             for (const file of files) file.path = file.path.slice(root.length + 1);
           done = true;
           resolve(files);

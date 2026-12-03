@@ -1,7 +1,7 @@
 import path from 'node:path';
 export const MAX_FILE = 8 * 1024 * 1024;
 export const MAX_TEXT = 2 * 1024 * 1024;
-export const MAX_LIBRARY = 64 * 1024 * 1024;
+export const MAX_LIBRARY = 256 * 1024 * 1024;
 export const MAX_FILES = 4000;
 export const MAX_ARCHIVE = 24 * 1024 * 1024;
 export class ApiError extends Error {

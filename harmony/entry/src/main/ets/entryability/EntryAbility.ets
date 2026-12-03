@@ -1,7 +1,17 @@
-import { UIAbility } from '@kit.AbilityKit';
+import { UIAbility, Want, AbilityConstant } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { fileInbox } from '../files/FileInbox';
 export default class EntryAbility extends UIAbility {
+  onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    void fileInbox.cleanup(this.context);
+    void fileInbox.receive(want);
+  }
+  onForeground(): void { AppStorage.setOrCreate('codesipForeground', true); }
+  onBackground(): void { AppStorage.setOrCreate('codesipForeground', false); }
+  onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    void fileInbox.receive(want);
+  }
   onWindowStageCreate(windowStage: window.WindowStage): void {
     try {
       windowStage.loadContent('pages/Index', (error) => {

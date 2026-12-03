@@ -1,0 +1,136 @@
+/* Shared document typography: use em so headings, tables and spacing follow zoom. */
+.markdown-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+.markdown-content :is(h1, h2, h3, h4, h5, h6) {
+  color: inherit;
+  font-weight: 650;
+  line-height: 1.45;
+  text-wrap: pretty;
+  scroll-margin-top: 1em;
+}
+.markdown-content h1 {
+  font-size: 1.7em;
+  margin: 0 0 0.9em;
+  letter-spacing: -0.025em;
+}
+.markdown-content h2 {
+  font-size: 1.3em;
+  margin: 1.9em 0 0.8em;
+  padding-bottom: 0.4em;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.markdown-content h3 {
+  font-size: 1.12em;
+  margin: 1.7em 0 0.65em;
+}
+.markdown-content :is(h4, h5, h6) {
+  font-size: 1em;
+  margin: 1.5em 0 0.6em;
+}
+.markdown-content p {
+  margin: 0.85em 0;
+}
+.markdown-content :is(ul, ol) {
+  margin: 0.85em 0;
+  padding-left: 1.65em;
+}
+.markdown-content li {
+  margin: 0.3em 0;
+  line-height: inherit;
+}
+.markdown-content li :is(ul, ol) {
+  margin: 0.35em 0;
+}
+.markdown-content li input {
+  accent-color: var(--accent-primary);
+  margin-right: 0.5em;
+}
+.markdown-content > :first-child {
+  margin-top: 0;
+}
+.markdown-content :not(pre) > code {
+  font-family: 'Cascadia Code', 'SF Mono', Consolas, monospace;
+  font-size: 0.88em;
+  padding: 0.12em 0.35em;
+  border: 1px solid var(--border-hairline);
+  border-radius: 4px;
+  background: var(--code-bg);
+  color: var(--syn-keyword);
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.markdown-content blockquote {
+  margin: 1.2em 0;
+  padding: 0.15em 1em;
+  border-left: 3px solid var(--accent-primary);
+  border-radius: 0 8px 8px 0;
+  background: var(--accent-soft);
+  color: var(--text-secondary);
+}
+.markdown-content blockquote > :first-child {
+  margin-top: 0.5em;
+}
+.markdown-content blockquote > :last-child {
+  margin-bottom: 0.5em;
+}
+
+.markdown-content details {
+  margin: 1em 0;
+  padding: 0.6em 0.85em;
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  background: var(--bg-surface);
+}
+.markdown-content summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 32px;
+}
+.markdown-content summary:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 3px;
+}
+.markdown-content .markdown-callout {
+  margin: 1em 0;
+  padding: 0.7em 1em;
+  border-left: 3px solid var(--accent-primary);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+.markdown-content .markdown-callout-title {
+  font-weight: 600;
+  color: var(--accent-primary);
+}
+.markdown-content .markdown-callout > :last-child {
+  margin-bottom: 0;
+}
+.markdown-content .markdown-math-block {
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 0.25em 0;
+}
+.markdown-content .katex-display {
+  margin: 0.75em 0;
+}
+.markdown-content .katex {
+  font-size: 1.1em;
+}
+.markdown-content .katex-error {
+  overflow-wrap: anywhere;
+}
+
+.markdown-content mark {
+  color: inherit;
+  background: color-mix(in srgb, #efc64b 45%, transparent);
+  border-radius: 2px;
+  padding: 0 0.1em;
+}
+.markdown-content img[width] {
+  max-width: 100%;
+  object-fit: contain;
+}

@@ -25,3 +25,14 @@ harmony/oh_modules/
 harmony/**/oh_modules/
 harmony/**/build/
 harmony/local.properties
+harmony/.sign/
+
+server-rust/target/
+
+harmony/entry/src/main/resources/rawfile/local-reader/
+
+# Personal notes and local note automation stay on this machine.
+/vault_export/
+/memory/
+/scripts/format-notes.py
+/scripts/deploy-notes.py

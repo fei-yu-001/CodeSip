@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-import { buildApp } from '../server/app';
+import { buildApp } from './helpers/backend';
 const require = createRequire(import.meta.url);
 test('Obsidian bridge uploads notes and linked attachments, handles rename/delete, preserves excluded files and refuses rebinding', async (t) => {
   const { app, store } = await buildApp({
@@ -35,7 +35,9 @@ test('Obsidian bridge uploads notes and linked attachments, handles rename/delet
     return file;
   };
   add('学习/记录.md', '# Study\n![[image.png]]');
+  add('学习/未引用.png', Buffer.from([137, 80, 78, 71, 0]));
   add('附件/image.png', Buffer.from([137, 80, 78, 71]));
+  add('附件/闲置.jpg', Buffer.from([255, 216, 255, 224]));
   add('其他/私密.md', 'not selected');
   add('.obsidian/config.md', 'private');
   const notices: string[] = [];
@@ -95,7 +97,8 @@ test('Obsidian bridge uploads notes and linked attachments, handles rename/delet
     vault: {
       getName: () => 'test-vault',
       getFiles: () => [...local.values()],
-      getAbstractFileByPath: (p: string) => local.get(p),
+      getAbstractFileByPath: (p: string) =>
+        local.get(p) || (p === '学习' || p === '空目录' ? { path: p } : null),
       readBinary: async (f: TFile) => f.bytes,
     },
     metadataCache: {
@@ -103,6 +106,18 @@ test('Obsidian bridge uploads notes and linked attachments, handles rename/delet
       getFirstLinkpathDest: () => local.get('附件/image.png'),
     },
   };
+  // An invalid first selection must not claim success or lock the connection.
+  plugin.settings.folder = '不存在';
+  await plugin.sync(true);
+  assert.match(notices.at(-1)!, /找不到同步目录/);
+  assert.equal(plugin.settings.bindingId, '');
+  assert.equal(store.library(user.id, library.id).revision, 0);
+  plugin.settings.folder = '空目录';
+  await plugin.sync(true);
+  assert.match(notices.at(-1)!, /没有 Markdown 笔记/);
+  assert.equal(plugin.settings.bindingId, '');
+  assert.equal(store.library(user.id, library.id).revision, 0);
+  plugin.settings.folder = '学习';
   await plugin.sync(true);
   assert.deepEqual(
     store.manifest(user.id, library.id).files.map((f) => f.path),
@@ -119,6 +134,14 @@ test('Obsidian bridge uploads notes and linked attachments, handles rename/delet
     store.manifest(user.id, library.id).files.map((f) => f.path),
     ['学习/改名.md', '附件/image.png'],
   );
+  const getPath = plugin.app.vault.getAbstractFileByPath;
+  plugin.app.vault.getAbstractFileByPath = (path: string) =>
+    path === '学习' ? null : getPath(path);
+  const beforeMissing = store.library(user.id, library.id).revision;
+  await plugin.sync(true);
+  assert.match(notices.at(-1)!, /找不到同步目录/);
+  assert.equal(store.library(user.id, library.id).revision, beforeMissing);
+  plugin.app.vault.getAbstractFileByPath = getPath;
   plugin.settings.folder = '其他';
   await plugin.sync(true);
   assert.match(notices.at(-1)!, /绑定其他笔记库或目录/);

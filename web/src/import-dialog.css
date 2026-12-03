@@ -1,0 +1,33 @@
+.import-dialog fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.import-dialog .dropzone strong {
+  overflow-wrap: anywhere;
+}
+.import-conflicts {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-block: 12px;
+}
+.import-conflicts p {
+  margin-top: 0;
+}
+.import-conflicts ul {
+  max-height: 140px;
+  overflow: auto;
+  padding-inline-start: 20px;
+  overflow-wrap: anywhere;
+}
+.import-dialog .field .form-hint {
+  margin-block: 4px;
+  font-weight: normal;
+}
+
+.tree-folder-import {
+  margin-inline-start: auto;
+  flex: 0 0 auto;
+}

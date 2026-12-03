@@ -1,0 +1,119 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f3f2ed;
+  color: #253b35;
+  font-family: system-ui, sans-serif;
+}
+button,
+input {
+  font: inherit;
+}
+button {
+  border: 1px solid #ccd7ce;
+  border-radius: 9px;
+  background: #f9faf7;
+  color: #285746;
+  padding: 9px 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid #246747;
+  outline-offset: 3px;
+}
+.local-reader {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+.local-header,
+.local-file-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+}
+.local-header {
+  border-bottom: 1px solid #d8dfd5;
+}
+.local-header span,
+.local-file-bar span {
+  font-size: 13px;
+  color: #647569;
+}
+.local-file-bar {
+  flex-wrap: wrap;
+}
+.local-file-bar h1 {
+  font-size: 16px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.local-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 18px 12px;
+  border-bottom: 1px solid #d8dfd5;
+}
+.local-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 20px max(18px, calc((100% - 920px) / 2));
+  line-height: 1.8;
+}
+.local-content .markdown-body {
+  color: inherit;
+  font-size: inherit;
+  max-width: 760px;
+  margin-inline: auto;
+}
+.local-content pre {
+  overflow: auto;
+  white-space: pre;
+  tab-size: 4;
+  font-size: 0.88em;
+  background: #e9eee6;
+  padding: 12px;
+  border-radius: 8px;
+}
+.local-content pre.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.local-link {
+  color: #356b58;
+  text-decoration: underline;
+}
+.local-attachment {
+  color: #738171;
+}
+.local-error {
+  color: #863c35;
+  margin: 8px 18px;
+}
+.local-picker {
+  margin: 10px 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.local-picker input {
+  max-width: 100%;
+}
+.local-reader > p[role='status'] {
+  margin: 8px 18px;
+}

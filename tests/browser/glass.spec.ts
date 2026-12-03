@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-test('glass refraction bends a grid, touch tabs click and drag, and cancelled drag restores', async ({
+test('desktop refraction and flat touch surfaces preserve tab click, drag and cancellation', async ({
   page,
 }, info) => {
   const origin = 'http://127.0.0.1:4319';
@@ -52,6 +52,14 @@ test('glass refraction bends a grid, touch tabs click and drag, and cancelled dr
     document.getElementById('root')!.append(panel);
   });
   const probe = page.locator('#optics-probe .search-input');
+  if (info.project.name === 'mobile') {
+    await expect(probe).toHaveAttribute('data-optics', 'opaque');
+    expect(await probe.evaluate((element) => getComputedStyle(element).backdropFilter)).toBe(
+      'none',
+    );
+    await page.locator('#optics-probe').evaluate((element) => element.remove());
+    return;
+  }
   await expect(probe).toHaveAttribute('data-optics', 'refraction');
   await page.waitForTimeout(200);
   const refraction = await page
