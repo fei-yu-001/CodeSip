@@ -45,6 +45,7 @@ for (const [name, build] of [
       'http://127.0.0.1:*',
     ]);
     assert.deepEqual(directives.get('script-src'), ["'self'"]);
+    assert.deepEqual(directives.get('media-src'), ['blob:']);
     assert.deepEqual(directives.get('object-src'), ["'none'"]);
     assert.deepEqual(directives.get('frame-ancestors'), ["'none'"]);
     assert.deepEqual(directives.get('worker-src'), ["'self'"]);

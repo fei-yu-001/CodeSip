@@ -57,6 +57,12 @@ pub fn classify(path: &str, bytes: &[u8]) -> (bool, &'static str) {
         "avif" => Some("image/avif"),
         "svg" => Some("image/svg+xml"),
         "pdf" => Some("application/pdf"),
+        "mp4" => Some("video/mp4"),
+        "webm" => Some("video/webm"),
+        "mp3" => Some("audio/mpeg"),
+        "m4a" => Some("audio/mp4"),
+        "wav" => Some("audio/wav"),
+        "ogg" | "opus" => Some("audio/ogg"),
         _ => None,
     };
     if let Some(media) = media

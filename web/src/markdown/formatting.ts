@@ -4,10 +4,13 @@ import type { Element, Root } from 'hast';
 export { rehypeSanitize };
 export const readerSchema: Options = {
   ...defaultSchema,
-  tagNames: [...defaultSchema.tagNames!, 'aside', 'mark', 'caption'],
+  tagNames: [...defaultSchema.tagNames!, 'aside', 'mark', 'caption', 'video', 'audio', 'source'],
   strip: [...defaultSchema.strip!, 'style', 'iframe', 'object', 'embed', 'template', 'form'],
   attributes: {
     ...defaultSchema.attributes,
+    video: ['src', 'title'],
+    audio: ['src', 'title'],
+    source: ['src', 'type'],
     img: [...defaultSchema.attributes!.img, 'width', 'height'],
     code: [['className', /^language-./, 'math-inline', 'math-display']],
     aside: [['className', 'markdown-callout'], 'dataCallout'],

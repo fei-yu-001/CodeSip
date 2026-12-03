@@ -1,3 +1,5 @@
+import ReaderMedia from './ReaderMedia';
+import { readerMediaType, resolveReaderMedia, mediaSource } from './mediaFiles';
 import { readerTableComponents } from './markdown/ReaderTable';
 import 'katex/dist/katex.min.css';
 import './markdown/formatting.css';
@@ -297,16 +299,43 @@ export default function MarkdownReader({
           {children}
         </a>
       ),
-      img: ({ src, alt, width, height }) => (
-        <VaultImage
-          src={typeof src === 'string' ? src : undefined}
-          alt={alt}
-          width={width ? Number(width) : undefined}
-          height={height ? Number(height) : undefined}
+      img: ({ src, alt, width, height }) =>
+        typeof src === 'string' && readerMediaType(src.split(/[?#]/)[0]) ? (
+          <ReaderMedia
+            user={user}
+            libraryId={manifest.library.id}
+            file={resolveReaderMedia(path, src, manifest.files)}
+            active={active}
+            offline={offline}
+          />
+        ) : (
+          <VaultImage
+            src={typeof src === 'string' ? src : undefined}
+            alt={alt}
+            width={width ? Number(width) : undefined}
+            height={height ? Number(height) : undefined}
+            user={user}
+            manifest={manifest}
+            path={path}
+            offline={offline}
+          />
+        ),
+      video: ({ src, node }) => (
+        <ReaderMedia
           user={user}
-          manifest={manifest}
-          path={path}
+          libraryId={manifest.library.id}
+          active={active}
           offline={offline}
+          file={resolveReaderMedia(path, mediaSource(src, node), manifest.files)}
+        />
+      ),
+      audio: ({ src, node }) => (
+        <ReaderMedia
+          user={user}
+          libraryId={manifest.library.id}
+          active={active}
+          offline={offline}
+          file={resolveReaderMedia(path, mediaSource(src, node), manifest.files)}
         />
       ),
       ...readerTableComponents,
@@ -326,7 +355,7 @@ export default function MarkdownReader({
       },
       p: ({ children, node }) => <p data-source-line={node?.position?.start.line}>{children}</p>,
     }),
-    [path, user, manifest, offline, navigate, notify],
+    [path, user, manifest, offline, navigate, notify, active],
   );
 
   return (

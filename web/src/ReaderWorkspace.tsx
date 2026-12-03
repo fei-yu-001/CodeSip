@@ -1,3 +1,5 @@
+import ReaderMedia from './ReaderMedia';
+import { readerMediaType } from './mediaFiles';
 import { ReaderLoading } from './LoadingView';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, CloudOff, File, LoaderCircle, X } from 'lucide-react';
@@ -256,6 +258,11 @@ function ReaderPanel({
   const hash = file?.hash;
   useEffect(() => {
     if (!file) return;
+    if (readerMediaType(file.path) && !file.isText) {
+      setLoaded({ text: '', url: '', file });
+      setError('');
+      return;
+    }
     const controller = new AbortController();
     setError('');
     void (async () => {
@@ -316,6 +323,14 @@ function ReaderPanel({
       <Suspense fallback={<ReaderLoading />}>
         {!loaded ? (
           !error && <ReaderLoading />
+        ) : readerMediaType(loaded.file.path) && !loaded.file.isText ? (
+          <ReaderMedia
+            user={user}
+            libraryId={manifest.library.id}
+            file={loaded.file}
+            active={active}
+            offline={props.offline}
+          />
         ) : /\.(md|mdown|markdown|markdn)$/i.test(path) && loaded.file.isText ? (
           <MarkdownReader
             active={active}

@@ -1,0 +1,74 @@
+.reader-media {
+  display: block;
+  width: 100%;
+  max-width: 880px;
+  margin: 1em auto;
+  padding: 14px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  overflow: hidden;
+}
+.reader-media-title {
+  display: block;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+  margin-bottom: 10px;
+}
+.reader-media video {
+  display: block;
+  width: 100%;
+  max-height: 72vh;
+  aspect-ratio: 16 / 9;
+  background: #111b18;
+  border-radius: 8px;
+  object-fit: contain;
+}
+.reader-media audio {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.reader-media-load {
+  width: 100%;
+  min-height: 80px;
+  justify-content: center;
+  gap: 12px;
+}
+.reader-media-speed {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+  font-size: 0.85rem;
+  margin-top: 10px;
+}
+.reader-media-speed select {
+  min-height: 36px;
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: var(--bg-surface);
+  color: inherit;
+  border: 1px solid var(--border-hairline);
+}
+.reader-media-error,
+.reader-media-unavailable {
+  display: block;
+  padding: 8px 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.reader-media-error button {
+  margin-left: 8px;
+}
+@media (max-width: 600px) {
+  .reader-media {
+    padding: 8px;
+    border-radius: 10px;
+  }
+  .reader-media-speed select {
+    min-height: 42px;
+  }
+}

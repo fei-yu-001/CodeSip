@@ -54,6 +54,13 @@ const media: Record<string, string> = {
   '.avif': 'image/avif',
   '.svg': 'image/svg+xml',
   '.pdf': 'application/pdf',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/ogg',
 };
 export function classify(filePath: string, bytes: Buffer): { isText: boolean; mediaType: string } {
   const extension = path.posix.extname(filePath).toLowerCase();
