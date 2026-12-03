@@ -1,0 +1,42 @@
+.selection-actions {
+  position: fixed;
+  z-index: 990;
+  display: flex;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 1px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-float);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.selection-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  gap: 7px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--accent-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.selection-actions button:active,
+.selection-actions button:hover {
+  background: var(--accent-soft);
+}
+.selection-actions button:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}

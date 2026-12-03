@@ -24,6 +24,8 @@ import { useDismissibleLayer } from './readerNavigation';
 import { useDocumentCopy } from './documentCopies';
 import { DocumentEditor } from './DocumentEditor';
 import { askQiqi, QIQI_CONTEXT_LIMIT } from './qiqiChat';
+import SelectionActions from './SelectionActions';
+import type { ReadingSelectionTarget } from './readerSelection';
 function getNodeText(node: any): string {
   if (node === null || node === undefined) return '';
   if (typeof node === 'string') return node;
@@ -133,6 +135,16 @@ export default function MarkdownReader({
   const positionKey = readerKey('position', identity);
   const selectionRef = useRef<(AnnotationTarget & { truncated?: boolean }) | null>(null);
   const [hasSelection, setHasSelection] = useState(false);
+  const resolveSelection = (range: Range): ReadingSelectionTarget => {
+    const node = range.startContainer;
+    const element = node instanceof Element ? node : node.parentElement;
+    const snippet = range.toString().trim();
+    return {
+      line: Number(element?.closest<HTMLElement>('[data-source-line]')?.dataset.sourceLine) || 1,
+      snippet: snippet.slice(0, QIQI_CONTEXT_LIMIT),
+      truncated: snippet.length > QIQI_CONTEXT_LIMIT,
+    };
+  };
   useEffect(() => {
     const selection = () => {
       const selected = window.getSelection();
@@ -370,6 +382,19 @@ export default function MarkdownReader({
           )
         )}
       </article>
+      <SelectionActions
+        active={active && !target && !editorOpen && !settingsOpen && !listOpen}
+        source={displayText}
+        container={articleRef}
+        contentSelector=".markdown-content"
+        resolve={resolveSelection}
+        annotate={(value) => {
+          setTarget({ ...value, snippet: value.snippet.slice(0, 2000) });
+          selectionRef.current = null;
+          setHasSelection(false);
+        }}
+        ask={(value) => askQiqi({ identity, sourceHash, editable: canEdit, ...value })}
+      />
       <AnnotationPanel
         active={active}
         onReferenceLines={setReferenceLines}

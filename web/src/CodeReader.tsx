@@ -10,7 +10,9 @@ import { MessageCircle, MessageSquarePlus } from 'lucide-react';
 import { AnnotationPanel, type AnnotationTarget } from './AnnotationPanel';
 import './code-reader.css';
 import { readingCodeMarks, setReadingReferenceLines } from './readingCodeMarks';
-import { askQiqi } from './qiqiChat';
+import { askQiqi, QIQI_CONTEXT_LIMIT } from './qiqiChat';
+import SelectionActions from './SelectionActions';
+import { readReadingSelection, type ReadingSelectionTarget } from './readerSelection';
 import {
   readerKey,
   trackReadingPosition,
@@ -316,8 +318,22 @@ export default function CodeReader({
   const [referenceRequest, setReferenceRequest] = useState<{ line: number }>();
   const [activeLine, setActiveLine] = useState(line || 1);
   const [target, setTarget] = useState<AnnotationTarget | null>(null);
+  const resolveSelection = (range: Range): ReadingSelectionTarget | null => {
+    const view = viewRef.current;
+    if (!view) return null;
+    const from = view.posAtDOM(range.startContainer, range.startOffset);
+    const to = view.posAtDOM(range.endContainer, range.endOffset);
+    if (to <= from) return null;
+    return {
+      line: view.state.doc.lineAt(from).number,
+      snippet: view.state.sliceDoc(from, Math.min(to, from + QIQI_CONTEXT_LIMIT)),
+      truncated: to - from > QIQI_CONTEXT_LIMIT,
+    };
+  };
   const selectedTarget = () => {
     const view = viewRef.current;
+    const native = readReadingSelection(view?.contentDOM || null, resolveSelection);
+    if (native) return native.target;
     if (!view) return { line: activeLine, snippet: text.split('\n')[activeLine - 1] || '' };
     const selection = view.state.selection.main;
     const selectedLine = view.state.doc.lineAt(selection.from);
@@ -512,6 +528,15 @@ export default function CodeReader({
         </button>
       </div>
       <div className="code-reader" ref={root} />
+      <SelectionActions
+        active={active && !target}
+        source={text}
+        container={root}
+        contentSelector=".cm-content"
+        resolve={resolveSelection}
+        annotate={(value) => setTarget({ ...value, snippet: value.snippet.slice(0, 2000) })}
+        ask={(value) => askQiqi({ identity, sourceHash, ...value })}
+      />
       <AnnotationPanel
         identity={identity}
         sourceHash={sourceHash}
