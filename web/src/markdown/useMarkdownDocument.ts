@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MarkdownChunk, ParseResponse } from './types';
 import type { OutlineItem } from '../readerState';
+import markdownWorkerUrl from './markdown.worker.ts?worker&url';
 
 interface Snapshot {
   text: string;
@@ -13,7 +14,7 @@ const empty = (text: string): Snapshot => ({
   text,
   chunks: [],
   outline: [],
-  total: undefined,
+  total: text.length ? undefined : 0,
   error: false,
 });
 
@@ -24,9 +25,11 @@ export function useMarkdownDocument(text: string) {
   const current = snapshot.text === text ? snapshot : empty(text);
   useEffect(() => {
     setSnapshot(empty(text));
+    // Empty/source-only/local text views need no parser thread or module evaluation.
+    if (!text.length) return;
     let worker: Worker;
     try {
-      worker = new Worker(new URL('./markdown.worker.ts', import.meta.url), { type: 'module' });
+      worker = new Worker(markdownWorkerUrl, { type: 'module' });
     } catch {
       setSnapshot({ ...empty(text), error: true });
       return;

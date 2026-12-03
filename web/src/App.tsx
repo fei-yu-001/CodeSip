@@ -1,16 +1,24 @@
-import { StartupView } from './LoadingView';
+import { StartupView, DialogLoading } from './LoadingView';
 import HomeUpdate from './HomeUpdate';
 import './home.css';
-import ImportDialog, { type ImportRequest, type ImportResult } from './ImportDialog';
+import type { ImportRequest, ImportResult } from './ImportDialog';
 import { Tree, makeTree } from './LibraryTree';
 import Brand from './Brand';
 import AuthScreen from './account/AuthScreen';
-import AccountDialog from './account/AccountDialog';
 import { useAccountSession, type LogoutOptions } from './account/useAccountSession';
-import FileShareDialog, { type FileShareRequest } from './mobile/FileShareDialog';
+import type { FileShareRequest } from './mobile/FileShareDialog';
 import { sessionSignal } from './data/session';
 import { useNativeImport } from './mobile/useNativeImport';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDownToLine,
@@ -92,6 +100,10 @@ import {
   readProjectRoute,
   ProjectManifestMismatchError,
 } from './projectNavigation';
+
+const ImportDialog = lazy(() => import('./ImportDialog'));
+const AccountDialog = lazy(() => import('./account/AccountDialog'));
+const FileShareDialog = lazy(() => import('./mobile/FileShareDialog'));
 
 type DeleteTarget = { library: Library; file?: FileEntry };
 const readRoute = () => readProjectRoute(location.hash);
@@ -1443,17 +1455,23 @@ export default function App() {
           />,
           document.body,
         )}
-      {sharing && <FileShareDialog request={sharing} close={() => setSharing(undefined)} />}
+      {sharing && (
+        <Suspense fallback={<DialogLoading close={() => setSharing(undefined)} />}>
+          <FileShareDialog request={sharing} close={() => setSharing(undefined)} />
+        </Suspense>
+      )}
       {modal === 'import' && (
-        <ImportDialog
-          key={importRequest.nonce}
-          request={importRequest}
-          libraries={libraries}
-          close={() => setModal(null)}
-          working={setBusy}
-          imported={finishImport}
-          refresh={() => refresh(true)}
-        />
+        <Suspense fallback={<DialogLoading close={() => setModal(null)} />}>
+          <ImportDialog
+            key={importRequest.nonce}
+            request={importRequest}
+            libraries={libraries}
+            close={() => setModal(null)}
+            working={setBusy}
+            imported={finishImport}
+            refresh={() => refresh(true)}
+          />
+        </Suspense>
       )}
       {modal === 'connect' && (
         <Modal
@@ -1629,13 +1647,15 @@ export default function App() {
         </Modal>
       )}
       {modal === 'account' && user && (
-        <AccountDialog
-          user={user}
-          offline={offline}
-          close={() => setModal(null)}
-          logout={() => logoutLocal({ remote: !offline })}
-          notify={notify}
-        />
+        <Suspense fallback={<DialogLoading close={() => setModal(null)} />}>
+          <AccountDialog
+            user={user}
+            offline={offline}
+            close={() => setModal(null)}
+            logout={() => logoutLocal({ remote: !offline })}
+            notify={notify}
+          />
+        </Suspense>
       )}
       {toast}
     </div>

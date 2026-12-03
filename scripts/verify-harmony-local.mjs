@@ -103,9 +103,13 @@ try {
     await route.fulfill({ status, headers, contentType, body });
   });
   await context.addInitScript(() => {
+    window.__localCSP = [];
+    document.addEventListener('securitypolicyviolation', (event) =>
+      window.__localCSP.push(event.violatedDirective),
+    );
     const id = 'synthetic-cold-file-0001';
     const text =
-      '# 离线验收\r\n\r\n纸上有 **松树**。\r\n\r\n![远端图片](https://fixture.invalid/pixel.png)\r\n';
+      '# 离线验收\r\n\r\n纸上有 **松树**。\r\n\r\n![远端图片](https://fixture.invalid/pixel.png)\r\n\r\n$\\sum_{i=0}^n i$\r\n';
     const bytes = new TextEncoder().encode(text);
     window.CodeSipFiles = {
       version: () => 1,
@@ -123,6 +127,16 @@ try {
   });
   await expect(page.locator('.local-content strong')).toHaveText('松树');
   await expect(page.locator('.local-content img')).toHaveCount(0);
+  await expect(page.locator('.katex')).toHaveCount(1);
+  await page.evaluate(async () => {
+    await Promise.all(
+      [...document.fonts]
+        .filter((font) => font.family.startsWith('KaTeX'))
+        .map((font) => font.load()),
+    );
+  });
+  assert.equal(await page.evaluate(() => document.fonts.check('16px KaTeX_Size4')), true);
+  assert.deepEqual(await page.evaluate(() => window.__localCSP), []);
   await page.getByRole('button', { name: '查看原文', exact: true }).click();
   await expect(page.locator('.local-source')).toContainText('# 离线验收');
   assert.ok(
@@ -142,6 +156,8 @@ try {
         packagedFiles: packaged.length,
         offlineRequests: requests.length,
         coldMarkdown: 'passed',
+        coldMathFonts: 'passed',
+        cspViolations: 0,
       },
       null,
       2,

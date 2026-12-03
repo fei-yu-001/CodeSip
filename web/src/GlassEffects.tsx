@@ -149,7 +149,24 @@ export default function GlassEffects() {
           attached.delete(el);
         }
     };
-    const observer = new MutationObserver(scan);
+    // Document streaming and code highlighting do not change application chrome.
+    // Inspect only changed subtrees before doing a full decoration scan.
+    const contains = (node: Node, selector: string) =>
+      node instanceof Element && (node.matches(selector) || !!node.querySelector(selector));
+    const chromeChanged = (records: MutationRecord[]) =>
+      records.some((record) => {
+        if (
+          record.target instanceof Element &&
+          record.target.closest('.markdown-content,.cm-editor')
+        )
+          return false;
+        return [...record.addedNodes, ...record.removedNodes].some((node) =>
+          contains(node, selectors),
+        );
+      });
+    const observer = new MutationObserver((records) => {
+      if (chromeChanged(records)) scan();
+    });
     observer.observe(document.getElementById('root')!, { childList: true, subtree: true });
     scan();
     // Sliding navigation responds to drag; cancellation restores the selected tab.
@@ -157,10 +174,17 @@ export default function GlassEffects() {
       | { nav: HTMLElement; start: number; last: number; selected: HTMLElement; pointerId: number }
       | undefined;
     const selectPosition = (nav: HTMLElement, target: HTMLElement) => {
-      nav.style.setProperty('--selection-x', `${target.offsetLeft}px`);
-      nav.style.setProperty('--selection-y', `${target.offsetTop}px`);
-      nav.style.setProperty('--selection-w', `${target.offsetWidth}px`);
-      nav.style.setProperty('--selection-h', `${target.offsetHeight}px`);
+      const bounds = {
+        x: target.offsetLeft,
+        y: target.offsetTop,
+        w: target.offsetWidth,
+        h: target.offsetHeight,
+      };
+      for (const [key, value] of Object.entries(bounds)) {
+        const property = `--selection-${key}`;
+        if (nav.style.getPropertyValue(property) !== `${value}px`)
+          nav.style.setProperty(property, `${value}px`);
+      }
     };
     const position = () =>
       document.querySelectorAll<HTMLElement>('.mobile-nav,.sidebar nav').forEach((nav) => {
@@ -216,7 +240,21 @@ export default function GlassEffects() {
     document.addEventListener('pointermove', drag);
     document.addEventListener('pointerup', settle);
     document.addEventListener('pointercancel', settle);
-    const positionObserver = new MutationObserver(position);
+    const navSelector = '.mobile-nav,.sidebar nav';
+    const positionObserver = new MutationObserver((records) => {
+      if (
+        records.some((record) =>
+          record.type === 'attributes'
+            ? record.target instanceof Element &&
+              record.target.matches('.mobile-nav > button,.sidebar nav button')
+            : (record.target instanceof Element && !!record.target.closest(navSelector)) ||
+              [...record.addedNodes, ...record.removedNodes].some((node) =>
+                contains(node, navSelector),
+              ),
+        )
+      )
+        position();
+    });
     positionObserver.observe(document.getElementById('root')!, {
       attributes: true,
       attributeFilter: ['class'],

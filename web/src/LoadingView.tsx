@@ -1,4 +1,5 @@
 import HomeUpdate from './HomeUpdate';
+import Modal from './Modal';
 
 export function StartupView() {
   return (
@@ -43,5 +44,13 @@ export function ReaderLoading() {
       </div>
       <p>正在打开文件…</p>
     </div>
+  );
+}
+
+export function DialogLoading({ close }: { close: () => void }) {
+  return (
+    <Modal title="正在打开" close={close}>
+      <p role="status">正在准备操作面板…</p>
+    </Modal>
   );
 }

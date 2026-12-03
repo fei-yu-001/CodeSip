@@ -122,7 +122,9 @@ async function note(page: Page) {
     'data-render-complete',
     'true',
   );
-  await expect.poll(() => page.evaluate(() => (window as any).__idle.registrations)).toBe(1);
+  // This fixture supplies an existing registration; startup updates it directly.
+  await expect.poll(() => page.evaluate(() => (window as any).__idle.updates)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__idle.registrations)).toBe(0);
 }
 for (const width of [373, 412, 1440]) {
   test(`quiet reading has no native polling, reparsing or periodic update at ${width}`, async ({
