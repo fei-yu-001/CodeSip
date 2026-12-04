@@ -2,9 +2,11 @@
 
 把代码和学习笔记装进口袋。电脑整理，手机慢慢读。
 
-CodeSip 是一个自托管的只读阅读器，包含手机与桌面适配的 Web/PWA 客户端、独立 Rust 后台、Obsidian 桌面同步插件，以及 HarmonyOS ArkWeb 应用工程。此项目与 Eternal Jade Scroll 游戏的服务、数据库、账号及发布目录完全独立。
+CodeSip 是一个自托管的只读阅读器，包含手机与桌面适配的 Web/PWA 客户端、独立 Rust 后台、Obsidian 桌面同步插件、Windows 桌面客户端，以及 HarmonyOS ArkWeb 应用工程。此项目与 Eternal Jade Scroll 游戏的服务、数据库、账号及发布目录完全独立。
 
 ## 当前可用
+
+- Windows 桌面版：独立窗口、桌面快捷方式、原生保存框、登录保留和最小化暂停，复用现有在线阅读器。[构建与安装](desktop/README.md)。
 
 - 私人账号：首次设置密钥保护的账号初始化、登录、退出、服务端会话。
 - 代码项目：ZIP 导入、目录树、按路径筛选、语法高亮、代码折叠、自动换行、全文搜索与跳转到行、字号缩放、保留阅读现场的文件标签。ZIP 可更新原项目，保留项目 ID、批注和个人编辑版。 支持删除单个文件、从首页删除项目。
@@ -108,6 +110,7 @@ shared/      前后端数据类型
 web/         React 阅读器、离线缓存、玻璃材质
 plugin/      Obsidian 桌面同步插件
 harmony/     鸿蒙 ArkTS/ArkWeb 工程
+desktop/     Windows WebView2 客户端及验收工具
 deploy/      独立部署与备份脚本
 tests/       后台、插件和浏览器测试
 docs/        设计、部署及验收记录

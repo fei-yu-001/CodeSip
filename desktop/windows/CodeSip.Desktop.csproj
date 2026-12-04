@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>CodeSip</AssemblyName>
+    <RootNamespace>CodeSip.Desktop</RootNamespace>
+    <Version>0.1.0</Version>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <FileVersion>0.1.0.0</FileVersion>
+    <Product>CodeSip</Product>
+    <Description>CodeSip Windows 阅读客户端</Description>
+    <Company>CodeSip</Company>
+    <Copyright>CodeSip contributors · GPL-3.0-only</Copyright>
+    <ApplicationIcon>Assets\codesip.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <Reference Include="Microsoft.VisualBasic" />
+    <Compile Remove="tests\**" />
+    <EmbeddedResource Include="Assets\codesip.ico" LogicalName="CodeSip.Desktop.Icon" />
+  </ItemGroup>
+</Project>

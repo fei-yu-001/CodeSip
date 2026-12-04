@@ -23,7 +23,10 @@
     "check:rust": "node scripts/cargo.mjs clippy --locked --all-targets -- -D warnings",
     "test:rust": "node scripts/cargo.mjs test --locked",
     "pretest": "node scripts/build-rust.mjs",
-    "build:linux": "node scripts/build-linux.mjs"
+    "build:linux": "node scripts/build-linux.mjs",
+    "desktop:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1",
+    "desktop:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-desktop.ps1",
+    "desktop:test": "node scripts/test-desktop.mjs"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "6.2.5",

@@ -36,3 +36,7 @@ harmony/entry/src/main/resources/rawfile/local-reader/
 /memory/
 /scripts/format-notes.py
 /scripts/deploy-notes.py
+
+# Windows desktop build outputs (profiles live outside the repository).
+desktop/**/bin/
+desktop/**/obj/
