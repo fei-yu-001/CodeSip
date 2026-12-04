@@ -1,3 +1,4 @@
+import { UPDATE_CHECK_KEY, updateCheckDue, type UpdateCheckStamp } from './updateSchedule';
 import { updateGuards } from './updateGuards';
 import { isAppActive, onAppActivity } from './appActivity';
 export type UpdatePhase =
@@ -12,6 +13,7 @@ export type UpdatePhase =
   | 'unsupported';
 export interface UpdateState {
   phase: UpdatePhase;
+  startup?: boolean;
   downloaded: number;
   total: number;
   version?: string;
@@ -34,6 +36,8 @@ export const subscribeUpdates = (listener: () => void) => {
 };
 function setState(next: Partial<UpdateState>) {
   state = { ...state, message: undefined, ...next };
+  if (['current', 'offline', 'error', 'unsupported'].includes(state.phase) || state.initialInstall)
+    state.startup = false;
   for (const listener of listeners) listener();
 }
 let started = false;
@@ -43,7 +47,31 @@ let checking = false;
 let automaticCheck = false;
 let automaticMode = true;
 const automaticWorkers = new WeakSet<ServiceWorker>();
-let lastCheck = 0;
+let lastCheck: UpdateCheckStamp | undefined;
+function readCheckStamp() {
+  try {
+    return JSON.parse(localStorage.getItem(UPDATE_CHECK_KEY) || 'null') as
+      UpdateCheckStamp | undefined;
+  } catch {
+    return lastCheck;
+  }
+}
+function recordCheck(failed: boolean) {
+  lastCheck = { at: Date.now(), failed };
+  try {
+    localStorage.setItem(UPDATE_CHECK_KEY, JSON.stringify(lastCheck));
+  } catch {
+    /* In-memory cooldown still works. */
+  }
+}
+function checkDue() {
+  return updateCheckDue(readCheckStamp() || lastCheck);
+}
+export function continueStartup() {
+  setState({ startup: false });
+}
+
+let retryOnConnection = false;
 let applying = false;
 let applyTimer: ReturnType<typeof setTimeout> | undefined;
 const watched = new WeakSet<ServiceWorker>();
@@ -56,7 +84,7 @@ function watch(worker: ServiceWorker | null, automatic = false) {
   if (watched.has(worker)) return;
   watched.add(worker);
   const changed = () => {
-    if (worker.state === 'installed') askStatus(worker);
+    if (worker.state === 'installed' || worker.state === 'activated') askStatus(worker);
     if (worker.state === 'redundant' && state.phase === 'downloading')
       setState({ phase: 'error', message: '下载未完成，仍可使用当前版本。请联网后重试。' });
   };
@@ -83,23 +111,26 @@ function observeRegistration(value: ServiceWorkerRegistration, automatic = false
 }
 function registerWorker() {
   automaticCheck = automaticMode;
-  lastCheck = Date.now();
   registering = (async () => {
     // A complete pending update remains usable after closing and reopening
     // the app offline, even if fetching sw.js for registration now fails.
     const existing = await navigator.serviceWorker.getRegistration();
     if (existing) {
       observeRegistration(existing, automaticMode);
-      // register() may resolve before its background updatefound event. Await an
-      // explicit update on the existing registration so this page owns the check.
-      if (!existing.waiting) await existing.update();
+      // Looking at the installed worker is local. Only an expired cooldown
+      // performs a network check; home navigation never enters this path.
+      if (!existing.waiting && !existing.installing && navigator.onLine && checkDue()) {
+        recordCheck(true);
+        await existing.update();
+        recordCheck(false);
+      }
       observeRegistration(existing, automaticMode);
       if (!existing.installing && !existing.waiting && state.phase === 'checking')
         setState({ phase: navigator.onLine ? 'current' : 'offline' });
       return;
     }
     const value = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
-    lastCheck = Date.now();
+    recordCheck(false);
     observeRegistration(value, automaticMode);
   })()
     .catch(() => {
@@ -114,6 +145,7 @@ function registerWorker() {
     })
     .finally(() => {
       automaticCheck = false;
+      registering = undefined;
     });
 }
 export function startAppUpdates() {
@@ -123,7 +155,15 @@ export function startAppUpdates() {
     setState({ phase: 'unsupported' });
     return;
   }
-  setState({ phase: 'checking' });
+  setState({ phase: 'checking', startup: true });
+  // A slow probe must not trap the launch screen. A confirmed download may
+  // use the launch screen for up to 12 seconds, with an immediate skip button.
+  setTimeout(() => {
+    if (state.startup && state.phase === 'checking') continueStartup();
+  }, 1200);
+  setTimeout(() => {
+    if (state.startup && state.phase !== 'applying') continueStartup();
+  }, 12000);
   navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
     const update = event.data;
     if (
@@ -146,8 +186,11 @@ export function startAppUpdates() {
     )
       return;
     if (applying) return;
-    // An older active worker must not overwrite an in-flight download.
-    if (registration?.installing && worker === registration.active) return;
+    // The pending worker owns status, both during download and after installation.
+    // A late reply from the old active worker must not end startup before an
+    // already-downloaded offline update has reported ready.
+    if ((registration?.installing || registration?.waiting) && worker === registration.active)
+      return;
     const current = update.version === pageVersion;
     if (
       current &&
@@ -165,6 +208,7 @@ export function startAppUpdates() {
       return;
     if (current && update.phase === 'ready' && registration?.waiting === worker)
       worker.postMessage({ type: 'CODESIP_APPLY_UPDATE' });
+    if (update.phase === 'error') recordCheck(true);
     const phase =
       update.phase === 'ready' && worker.state === 'installing'
         ? 'downloading'
@@ -198,18 +242,24 @@ export function startAppUpdates() {
   });
   registerWorker();
   const backgroundCheck = () => {
-    if (isAppActive() && Date.now() - lastCheck >= 30 * 60000) void checkForUpdates(false);
+    // Focus/pageshow can arrive while the initial registration is still in flight.
+    // Do not enqueue a second update() behind that registration: it can leave
+    // checking=true during activation and suppress the final ready message.
+    if (registering || checking) return;
+    if (isAppActive() && navigator.onLine && checkDue()) void checkForUpdates(false);
   };
   window.addEventListener('offline', () => {
     if (['idle', 'checking', 'current'].includes(state.phase))
       setState({ phase: 'offline', message: '联网后会自动检查更新。' });
   });
   window.addEventListener('online', () => {
-    if (isAppActive() && ['error', 'offline'].includes(state.phase)) void checkForUpdates(false);
-    else backgroundCheck();
+    if (retryOnConnection && isAppActive()) {
+      retryOnConnection = false;
+      void checkForUpdates();
+    } else backgroundCheck();
   });
   // Check on return/connection, not periodically throughout an uninterrupted read.
-  // Returning to the home screen also checks, without a polling timer.
+  // Reopening a library or returning home is not an update trigger.
   onAppActivity(backgroundCheck);
 }
 export async function checkForUpdates(manual = true) {
@@ -226,7 +276,11 @@ export async function checkForUpdates(manual = true) {
       });
     return;
   }
-  if (checking || applying || state.phase === 'downloading') return;
+  if (checking || applying) return;
+  if (state.phase === 'downloading') {
+    askStatus(registration?.installing || registration?.waiting || registration?.active);
+    return;
+  }
   if (state.phase === 'ready') {
     if (manual) setState({ phase: 'ready' });
     return;
@@ -239,12 +293,23 @@ export async function checkForUpdates(manual = true) {
     if (!registration && !registering) registerWorker();
     await registering;
     if (!registration) throw new Error('Registration unavailable');
+    if (registration.installing) {
+      watch(registration.installing, !manual);
+      askStatus(registration.installing);
+      return;
+    }
     if (registration.waiting) {
       askStatus(registration.waiting);
       return;
     }
-    lastCheck = Date.now();
+    if (!navigator.onLine) {
+      retryOnConnection = manual;
+      setState({ phase: 'offline', message: '当前处于离线模式，联网后重试。' });
+      return;
+    }
+    recordCheck(true);
     await registration.update();
+    recordCheck(false);
     watch(registration.installing, !manual);
     watch(registration.waiting, !manual);
     if (registration.waiting) askStatus(registration.waiting);
@@ -262,12 +327,6 @@ export async function checkForUpdates(manual = true) {
     checking = false;
     automaticCheck = false;
   }
-}
-export function checkUpdatesOnHome() {
-  if (!import.meta.env.PROD) return;
-  if (!started) startAppUpdates();
-  else if (isAppActive() && navigator.onLine && Date.now() - lastCheck >= 60000)
-    void checkForUpdates(false);
 }
 export function applyAppUpdate() {
   if (applying || state.phase !== 'ready' || state.initialInstall) return;
@@ -289,7 +348,7 @@ export function applyAppUpdate() {
     registration.waiting.postMessage({ type: 'CODESIP_APPLY_UPDATE' });
     applyTimer = setTimeout(() => {
       applying = false;
-      setState({ phase: 'ready', message: '重载尚未完成，请重试。' });
+      setState({ phase: 'ready', startup: false, message: '重载尚未完成，请重试。' });
     }, 15000);
   } else location.reload();
 }

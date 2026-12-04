@@ -72,12 +72,12 @@ async function note(page: Page) {
   return lib;
 }
 
-test('first installation shows home progress without a dialog; update details still dismiss on back', async ({
+test('first installation leaves home quiet; update details still dismiss on back', async ({
   page,
 }) => {
   await expect(page.locator('.update-chip')).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('.dashboard .home-update')).toContainText('阅读器已是最新版本');
+  await expect(page.locator('.dashboard .home-update')).toHaveCount(0);
   await check(page);
   await expect(page.getByRole('dialog', { name: '已是最新版本' })).toBeVisible();
   await page.goBack();
@@ -140,12 +140,8 @@ test('real download progress can be deferred; reload preserves offline drafts an
   await page.evaluate((values) => {
     for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value);
   }, drafts);
-  // Reopening offline offers the complete update without covering the reader.
+  // A complete deferred update now applies at the next launch, including offline.
   await page.reload();
-  expect(await versionOf(page)).toBe(baseVersion);
-  await page.getByRole('button', { name: '新版已就绪', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '新版已准备好' })).toBeVisible();
-  await page.getByRole('dialog').getByRole('button', { name: '重载更新', exact: true }).click();
   await expect.poll(() => versionOf(page)).toBe(updatedVersion);
   await expect(page.locator('.markdown-content')).toBeVisible();
   await expect(page.locator('.annotation-pill')).toContainText('更新后必须保留的离线草稿');
@@ -246,6 +242,7 @@ test('legacy network-first reader adopts the updater without an unnecessary seco
     headers: { origin },
     data: { version: updatedVersion },
   });
+  await page.evaluate(() => localStorage.removeItem('codesip:update-check:v1'));
   await page.reload();
   const startedAt = await page.evaluate(() => performance.timeOrigin);
   await page.waitForFunction(async (version) => {

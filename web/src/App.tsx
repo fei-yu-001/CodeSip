@@ -1,5 +1,5 @@
 import { StartupView, DialogLoading } from './LoadingView';
-import HomeUpdate from './HomeUpdate';
+import { getUpdateState, subscribeUpdates } from './appUpdates';
 import './home.css';
 import type { ImportRequest, ImportResult } from './ImportDialog';
 import { Tree, makeTree } from './LibraryTree';
@@ -17,6 +17,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -101,6 +102,7 @@ import {
   ProjectManifestMismatchError,
 } from './projectNavigation';
 
+const FileGraph = lazy(() => import('./FileGraph'));
 const ImportDialog = lazy(() => import('./ImportDialog'));
 const AccountDialog = lazy(() => import('./account/AccountDialog'));
 const FileShareDialog = lazy(() => import('./mobile/FileShareDialog'));
@@ -108,6 +110,8 @@ const FileShareDialog = lazy(() => import('./mobile/FileShareDialog'));
 type DeleteTarget = { library: Library; file?: FileEntry };
 const readRoute = () => readProjectRoute(location.hash);
 export default function App() {
+  const update = useSyncExternalStore(subscribeUpdates, getUpdateState);
+  const [showGraph, setShowGraph] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
   const [message, setMessage] = useState('');
   const notify = useCallback((value: string) => setMessage(value), []);
@@ -213,6 +217,7 @@ export default function App() {
   useEffect(() => {
     const hash = () => {
       setRoute(readRoute());
+      setShowGraph(false);
       setShowTree(false);
       setShowSearch(false);
       setResults(null);
@@ -698,7 +703,7 @@ export default function App() {
   useDismissibleLayer(!!modal && modal !== 'account', () => {
     if (!busy) setModal(null);
   });
-  if (boot) return <StartupView />;
+  if (boot || update.startup) return <StartupView />;
   const toast = message ? (
     <div className="toast" role="status">
       <span>{message}</span>
@@ -874,18 +879,6 @@ export default function App() {
                 </div>
               </div>
             </section>
-            <HomeUpdate
-              autoApply
-              blocked={
-                !!modal ||
-                !!progress ||
-                busy ||
-                isRefreshing ||
-                librariesLoading ||
-                themeMenuOpen ||
-                !!query
-              }
-            />
             <section className="library-section" aria-busy={librariesLoading}>
               <div className="library-toolbar">
                 <label className="search-input">
@@ -1089,6 +1082,17 @@ export default function App() {
                 </button>
               </div>
             )}
+            <button
+              className="file-graph-entry"
+              disabled={!manifest || manifest.library.id !== route.id}
+              onClick={() => {
+                setShowTree(false);
+                setShowGraph(true);
+              }}
+            >
+              <GitBranch size={16} />
+              文件知识图谱
+            </button>
             <div className="tree">
               {tree.length ? (
                 <Tree
@@ -1455,6 +1459,18 @@ export default function App() {
           />,
           document.body,
         )}
+      {showGraph && manifest && manifest.library.id === route.id && (
+        <Suspense fallback={<DialogLoading close={() => setShowGraph(false)} />}>
+          <FileGraph
+            key={`${user.id}:${manifest.library.id}:${manifest.library.revision}`}
+            user={user}
+            manifest={manifest}
+            current={route.file}
+            openFile={openFile}
+            close={() => setShowGraph(false)}
+          />
+        </Suspense>
+      )}
       {sharing && (
         <Suspense fallback={<DialogLoading close={() => setSharing(undefined)} />}>
           <FileShareDialog request={sharing} close={() => setSharing(undefined)} />

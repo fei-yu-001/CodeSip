@@ -81,6 +81,8 @@ test('closed API settings allow updates while an unsent chat draft remains prote
   await chat(page).getByRole('button', { name: '关闭七七' }).click();
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   await expect.poll(() => canReload(page)).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event('codesip:check-update')));
+  await expect(page.getByRole('dialog', { name: '新版已准备好' })).toBeVisible();
   await page.getByRole('button', { name: '重载更新', exact: true }).click();
   await expect.poll(() => version(page)).toBe(updatedVersion);
   await expect(page.getByRole('button', { name: '打开七七' })).toBeVisible();

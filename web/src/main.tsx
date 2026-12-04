@@ -11,6 +11,7 @@ import './glass.css';
 import './collections.css';
 import './reading-experience.css';
 clearStaleLayer();
+if (import.meta.env.PROD) startAppUpdates();
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
@@ -18,4 +19,3 @@ createRoot(document.getElementById('root')!).render(
     <UpdatePrompt />
   </React.StrictMode>,
 );
-if (import.meta.env.PROD) requestAnimationFrame(startAppUpdates);

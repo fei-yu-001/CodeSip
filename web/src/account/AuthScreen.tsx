@@ -1,7 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, LoaderCircle } from 'lucide-react';
 import Brand from '../Brand';
-import HomeUpdate from '../HomeUpdate';
 import type { Credentials } from './useAccountSession';
 
 export default function AuthScreen({
@@ -92,7 +91,6 @@ export default function AuthScreen({
               <ArrowRight size={17} />
             </button>
           </form>
-          <HomeUpdate />
         </div>
       </section>
     </div>

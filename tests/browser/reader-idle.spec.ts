@@ -137,7 +137,7 @@ for (const width of [373, 412, 1440]) {
     const before = await snapshot(page);
     const requests: string[] = [];
     page.on('request', (request) => requests.push(request.url()));
-    await page.clock.runFor(31 * 60000);
+    await page.clock.runFor(6 * 60 * 60000 + 1000);
     expect(await snapshot(page)).toEqual(before);
     expect(requests).toEqual([]);
     expect(

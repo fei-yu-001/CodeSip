@@ -1,0 +1,316 @@
+.file-graph-scrim .modal {
+  width: min(960px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 24px;
+}
+.file-graph-scrim .modal > header {
+  flex-shrink: 0;
+}
+.graph-project {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.graph-project span {
+  flex-shrink: 0;
+}
+.graph-toolbar,
+.graph-modes,
+.graph-footer,
+.graph-footer > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.graph-toolbar {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.graph-modes {
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg-surface-muted);
+}
+.graph-modes button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 9px;
+  padding: 9px 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.graph-modes button[aria-pressed='true'] {
+  background: var(--bg-surface);
+  color: var(--accent-primary);
+  box-shadow: 0 1px 4px #0001;
+}
+.graph-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  color: var(--text-secondary);
+}
+.graph-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  color: var(--text-primary);
+  outline: none;
+  font: inherit;
+  font-size: 13px;
+}
+.graph-search:focus-within {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+.graph-search button,
+.graph-breadcrumbs button,
+.graph-footer button {
+  border: 0;
+  background: none;
+  color: var(--accent-primary);
+  cursor: pointer;
+  padding: 6px;
+}
+.graph-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 8px 0;
+  font-size: 12px;
+}
+.graph-analysis {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 0;
+}
+.graph-analysis > div {
+  flex: 1;
+  min-width: 160px;
+}
+.graph-analysis p {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.graph-analysis small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.graph-analysis .button {
+  font-size: 12px;
+  padding: 8px 10px;
+}
+.graph-view {
+  position: relative;
+  flex: 1;
+  min-height: 170px;
+  height: min(52vh, 560px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--border-hairline) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.graph-canvas {
+  position: relative;
+  min-width: 0;
+}
+.graph-canvas > svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.graph-canvas path {
+  stroke: var(--accent-primary);
+  stroke-width: 1.25;
+  fill: none;
+  opacity: 0.4;
+}
+.graph-canvas path.reference {
+  stroke-dasharray: 5 5;
+}
+.graph-root {
+  position: absolute;
+  top: 28px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 62px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-primary);
+  border-radius: 14px;
+  background: var(--accent-primary);
+  color: var(--bg-surface);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.graph-root span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-root small {
+  display: block;
+  font-size: 10px;
+  opacity: 0.8;
+  margin-top: 3px;
+}
+.graph-node {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  min-height: 62px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  box-shadow: 0 2px 8px #173a2e08;
+  overflow: hidden;
+}
+.graph-canvas .graph-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+.graph-node.current {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
+}
+.graph-node-open {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 9px;
+  padding: 10px 12px;
+  background: none;
+  border: 0;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+.graph-node svg {
+  position: static;
+  flex-shrink: 0;
+  color: var(--accent-primary);
+}
+.graph-node-open span {
+  min-width: 0;
+}
+.graph-node strong,
+.graph-node small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.graph-node strong {
+  font-size: 12px;
+  font-weight: 550;
+}
+.graph-node small {
+  font-size: 10px;
+  color: var(--text-secondary);
+  margin-top: 5px;
+}
+.graph-node-relations {
+  flex: 0 0 38px;
+  border: 0;
+  border-left: 1px solid var(--border-hairline);
+  background: transparent;
+  color: var(--accent-primary);
+  cursor: pointer;
+}
+.graph-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 16px;
+  gap: 12px;
+}
+.graph-empty {
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: center;
+  padding: 8px 20px 24px;
+  line-height: 1.7;
+}
+.graph-canvas:has(+ .graph-empty) {
+  height: 120px !important;
+  min-height: 120px;
+}
+.graph-footer {
+  flex-shrink: 0;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.file-graph-scrim button:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -3px;
+}
+.file-graph-scrim button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.file-graph-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+@media (max-width: 600px) {
+  .file-graph-scrim {
+    padding: max(12px, env(safe-area-inset-top)) 10px max(12px, env(safe-area-inset-bottom));
+  }
+  .file-graph-scrim .modal {
+    width: 100%;
+    padding: 18px 14px;
+    max-height: calc(100dvh - 40px);
+  }
+  .graph-project {
+    margin-bottom: 10px;
+    font-size: 12px;
+  }
+  .graph-list {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+  .graph-analysis {
+    gap: 8px;
+  }
+  .graph-view {
+    height: 46dvh;
+  }
+}

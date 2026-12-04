@@ -90,20 +90,17 @@ body:has(> #root > .startup) {
   background: transparent;
   box-shadow: none;
 }
-.startup-update .home-update-icon {
-  display: none;
-}
 /* These few rules also render the progress bar before the application CSS arrives. */
 .startup-update {
   display: flex;
   gap: 12px;
   align-items: center;
 }
-.startup-update .home-update-body {
+.startup-update .startup-update-body {
   flex: 1;
   min-width: 0;
 }
-.startup-update .home-update-heading {
+.startup-update .startup-update-heading {
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -113,7 +110,7 @@ body:has(> #root > .startup) {
   font-size: 13px;
   font-weight: 550;
 }
-.startup-update .home-update-detail {
+.startup-update .startup-update-detail {
   margin: 8px 0 0;
   font-size: 12px;
   line-height: 1.6;
@@ -240,4 +237,20 @@ body:has(> #root > .startup) {
 .reader-loading-page i:last-child {
   width: 70%;
   margin-bottom: 0;
+}
+
+.startup-opening {
+  margin: 0;
+  color: var(--text-secondary, #5c5852);
+  font-size: 12px;
+}
+.startup-continue {
+  display: block;
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  color: var(--accent-primary, #3d6b5e);
+  background: var(--accent-soft, #edf2ef);
+  border: 1px solid var(--border-hairline, #e4dfd3);
+  border-radius: 8px;
+  cursor: pointer;
 }

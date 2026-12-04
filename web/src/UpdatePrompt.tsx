@@ -28,8 +28,7 @@ export default function UpdatePrompt() {
     return () => window.removeEventListener('hashchange', changed);
   }, []);
   const { phase, version, downloaded, total, message } = state;
-  const pending =
-    !state.initialInstall && ['downloading', 'ready', 'applying', 'error'].includes(phase);
+  const pending = !state.initialInstall && ['ready'].includes(phase);
   const percent =
     phase === 'ready' || phase === 'applying'
       ? 100
@@ -75,7 +74,7 @@ export default function UpdatePrompt() {
                 : '检查应用更新';
   return (
     <>
-      {complete && (
+      {complete && !home && (
         <div className="update-complete" role="status">
           <Check size={16} /> 应用已更新
         </div>
@@ -107,7 +106,7 @@ export default function UpdatePrompt() {
               <>
                 <p className="modal-intro">
                   {phase === 'downloading'
-                    ? '正在准备更新，可以继续阅读。回到首页后可自动完成。'
+                    ? '正在准备更新，可以继续阅读。下次启动时自动打开新版。'
                     : '更新已下载，重载后生效。已保存的批注、文档草稿、离线笔记和阅读位置会保留。'}
                 </p>
                 <div className="update-progress-label">

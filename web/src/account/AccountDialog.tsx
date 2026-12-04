@@ -48,6 +48,17 @@ export default function AccountDialog({
             <span className="account-status">{offline ? '离线模式' : '已连接 CodeSip 服务'}</span>
           </div>
         </div>
+        <button
+          type="button"
+          className="button secondary"
+          disabled={busy}
+          onClick={() => {
+            close();
+            window.dispatchEvent(new Event('codesip:check-update'));
+          }}
+        >
+          检查应用更新
+        </button>
         <p className="form-hint">本机离线副本和未同步草稿会清除，已同步内容保留。</p>
         <div className="modal-buttons">
           <button type="button" className="button secondary" disabled={busy} onClick={close}>

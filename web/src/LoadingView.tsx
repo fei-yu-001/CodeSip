@@ -1,4 +1,4 @@
-import HomeUpdate from './HomeUpdate';
+import StartupUpdate from './StartupUpdate';
 import Modal from './Modal';
 
 export function StartupView() {
@@ -15,7 +15,7 @@ export function StartupView() {
             <h1 className="startup-wordmark">接着，读下去。</h1>
             <p className="startup-status">正在打开你的阅读空间。</p>
           </div>
-          <HomeUpdate startup />
+          <StartupUpdate />
         </div>
         <div className="startup-scene">
           <img
