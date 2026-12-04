@@ -1,3 +1,4 @@
+import { currentQiqiReadingContext, readingContextChanged } from './useQiqiReadingContext';
 import QiqiEditPreview from './QiqiEditPreview';
 import {
   lazy,
@@ -51,8 +52,6 @@ function ContextPreview({ context, remove }: { context: QiqiContext; remove?: ()
         </p>
       )}
       {context.truncated && <p>片段过长，已截取前面的内容。</p>}
-      {context.allowDocumentEdit && <p>本条消息允许生成编辑版修改，须确认后保存。</p>}
-      {context.allowSourceRead && <p>本条消息允许按需读取同一版本的原文。</p>}
       {remove && (
         <button type="button" onClick={remove}>
           移除引用
@@ -209,11 +208,12 @@ export default function QiqiPanel({
       nearBottom.current = true;
     }
     if (launch.context) {
-      setContext({ ...launch.context, allowSourceRead: false, allowDocumentEdit: false });
+      setContext(launch.context);
       setSettings(false);
       setReply(undefined);
       setError('');
     }
+    if (!launch.context) setContext(currentQiqiReadingContext(userId));
     setReading(launch.reading);
     setExpanded(false);
     setMinimized(false);
@@ -283,11 +283,16 @@ export default function QiqiPanel({
     window.addEventListener('codesip:library-removed', removed);
     return () => window.removeEventListener('codesip:library-removed', removed);
   }, [userId]);
+  useEffect(() => {
+    const changed = () => setContext(currentQiqiReadingContext(userId));
+    window.addEventListener(readingContextChanged, changed);
+    return () => window.removeEventListener(readingContextChanged, changed);
+  }, [userId]);
   const newChat = () => {
     if (!chat.newChat()) return;
     setSettings(false);
     setInput('');
-    setContext(undefined);
+    setContext(currentQiqiReadingContext(userId));
     setError('');
     setReply(undefined);
     setNotice('');
@@ -298,7 +303,6 @@ export default function QiqiPanel({
     try {
       if (!chat.generate(history)) return;
       setInput('');
-      setContext(undefined);
       setNotice('');
       setConfirmDelete(undefined);
       nearBottom.current = true;
@@ -432,7 +436,7 @@ export default function QiqiPanel({
                           setConfirmDelete(undefined);
                           setNotice('');
                           setInput('');
-                          setContext(undefined);
+                          setContext(currentQiqiReadingContext(userId));
                           setError('');
                           nearBottom.current = true;
                         }}
@@ -465,7 +469,7 @@ export default function QiqiPanel({
                         onClick={() => {
                           if (confirmDelete) chat.deleteChat(confirmDelete);
                           setInput('');
-                          setContext(undefined);
+                          setContext(currentQiqiReadingContext(userId));
                           setError('');
                           setConfirmDelete(undefined);
                         }}
@@ -493,7 +497,7 @@ export default function QiqiPanel({
                         <p>
                           {reading
                             ? '边看原文边问，收起后也能继续回答。'
-                            : '从选区或批注里点击「问七七」，一起读懂相关内容。'}
+                            : '直接提问；打开文件后，会自动关联阅读内容。'}
                         </p>
                       </div>
                     )}
@@ -588,34 +592,7 @@ export default function QiqiPanel({
                       </div>
                     )}
                     {context?.sourceHash && (
-                      <label className="qiqi-source-permission">
-                        <input
-                          type="checkbox"
-                          checked={context.allowSourceRead === true}
-                          disabled={running}
-                          onChange={(event) =>
-                            setContext({ ...context, allowSourceRead: event.target.checked })
-                          }
-                        />
-                        <span>
-                          本次允许读取这份原文<small>按需发送更多行给当前 API</small>
-                        </span>
-                      </label>
-                    )}
-                    {context?.editable && context.sourceHash && (
-                      <label className="qiqi-source-permission">
-                        <input
-                          type="checkbox"
-                          disabled={running}
-                          checked={context.allowDocumentEdit === true}
-                          onChange={(event) =>
-                            setContext({ ...context, allowDocumentEdit: event.target.checked })
-                          }
-                        />
-                        <span>
-                          允许七七修改编辑版<small>按需读取这份文档，确认修改后保存</small>
-                        </span>
-                      </label>
+                      <p className="qiqi-context-hint">已关联当前文件，可按需查阅本项目</p>
                     )}
                     {context && (
                       <div className="qiqi-prompts">
@@ -654,7 +631,7 @@ export default function QiqiPanel({
                       }}
                     />
                     <div className="qiqi-send">
-                      <span>{context ? '发送时包含上面的引用' : 'Ctrl / ⌘ + Enter 发送'}</span>
+                      <span>{context ? '当前文件 · 同项目关联内容' : 'Ctrl / ⌘ + Enter 发送'}</span>
                       {running ? (
                         <button
                           type="button"

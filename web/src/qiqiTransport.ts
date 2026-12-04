@@ -111,7 +111,7 @@ export async function streamQiqiCompletion({
         if (part !== undefined && typeof part !== 'string') throw new Error('工具调用格式不正确');
         if (typeof part === 'string') call[key] += part;
       }
-      if (call.id.length > 200 || call.name.length > 100 || call.arguments.length > 16000)
+      if (call.id.length > 200 || call.name.length > 100 || call.arguments.length > 256000)
         throw new Error('工具调用过长，已停止');
       calls.set(index, call);
     }

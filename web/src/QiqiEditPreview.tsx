@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { QiqiEditProposal } from './qiqiDocumentEdits';
 import { sessionSignal } from './data/session';
 export default function QiqiEditPreview({
@@ -12,6 +12,38 @@ export default function QiqiEditPreview({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [applied, setApplied] = useState(proposal.applied);
+  useEffect(() => {
+    setApplied(proposal.applied);
+    setError('');
+  }, [proposal]);
+  if (applied)
+    return (
+      <section className="qiqi-edit-preview" aria-label="七七修改已保存">
+        <p>{proposal.path} · 已保存编辑版</p>
+        {error && <p role="alert">{error}</p>}
+        <button
+          type="button"
+          className="button secondary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError('');
+            try {
+              await proposal.undo(sessionSignal());
+              notify('已撤回这次修改');
+              close();
+            } catch (cause) {
+              setError(cause instanceof Error ? cause.message : '未能撤回修改');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          撤回这次修改
+        </button>
+      </section>
+    );
   return (
     <section className="qiqi-edit-preview" aria-label="七七文档修改">
       <h3>确认文档修改</h3>
@@ -45,7 +77,7 @@ export default function QiqiEditPreview({
             try {
               await proposal.apply(sessionSignal());
               notify('已保存到本机编辑版，等待同步');
-              close();
+              setApplied(true);
             } catch (cause) {
               setError(cause instanceof Error ? cause.message : '未能保存修改');
             } finally {

@@ -107,7 +107,9 @@ async function mockModel(page: Page, requests: any[]) {
 }
 
 for (const width of [373, 412, 1440]) {
-  test(`Qiqi menu, top theme and Pi reading permission at ${width}px`, async ({ page }, info) => {
+  test(`Qiqi menu, top theme and automatic project context at ${width}px`, async ({
+    page,
+  }, info) => {
     test.skip((width === 1440) !== (info.project.name === 'desktop'));
     await page.setViewportSize({ width, height: 915 });
     const requests: any[] = [];
@@ -148,31 +150,23 @@ for (const width of [373, 412, 1440]) {
     await expect(theme).toBeFocused();
     await page.screenshot({ path: `.local/qiqi-pi-20261128/reader-${width}.png` });
     await attach(page);
-    const permission = chat(page).getByRole('checkbox', {
-      name: '本次允许读取这份原文',
-      exact: false,
-    });
-    await expect(permission).not.toBeChecked();
+    await expect(chat(page).getByRole('checkbox')).toHaveCount(0);
     await send(page);
-    await expect(chat(page).locator('.qiqi-answer').last()).toContainText('根据所选片段');
-    expect(requests).toHaveLength(1);
-    expect(requests[0].tools).toBeUndefined();
-    expect(JSON.stringify(requests)).not.toContain('SECOND_LINE');
-    await chat(page).getByRole('button', { name: '关闭七七' }).click();
-    await attach(page);
-    await permission.check();
-    await send(page, '请读取原文第2至3行并解释');
     await expect(chat(page).locator('.qiqi-answer').last()).toContainText('根据工具结果');
-    expect(requests).toHaveLength(3);
-    expect(requests[1].tools[0].function.name).toBe('read_reference');
-    expect(requests[2].messages.at(-1).content).toContain('2: export const SECOND_LINE');
-    expect(requests[2].messages.at(-1).content).toContain('3: export const THIRD_LINE');
+    expect(requests).toHaveLength(2);
+    expect(requests[0].tools.map((t: any) => t.function.name)).toEqual([
+      'read_reference',
+      'list_project_files',
+      'search_project',
+      'read_project_file',
+    ]);
+    expect(requests[1].messages.at(-1).content).toContain('2: export const SECOND_LINE');
+    await send(page, '继续说明');
+    await expect(chat(page).locator('.qiqi-answer').last()).toContainText('根据工具结果');
+    expect(requests).toHaveLength(4);
+    expect(requests[2].tools).toBeDefined();
     expect(JSON.stringify(requests)).not.toContain('NEVER_SEND_OTHER_FILE');
     expect(JSON.stringify(requests)).not.toContain('synthetic-pi-key');
-    await send(page, '继续说明');
-    await expect(chat(page).locator('.qiqi-answer').last()).toContainText('根据所选片段');
-    expect(requests).toHaveLength(4);
-    expect(requests[3].tools).toBeUndefined();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
@@ -210,7 +204,6 @@ test('Pi refuses a source whose current hash differs from the attached version',
     { userId, libraryId },
   );
   await configure(page);
-  await chat(page).getByRole('checkbox', { name: '本次允许读取这份原文', exact: false }).check();
   await send(page);
   await expect(chat(page).locator('.qiqi-answer').last()).toContainText('根据工具结果');
   expect(requests[1].messages.at(-1).content).toContain('原文版本已变化');

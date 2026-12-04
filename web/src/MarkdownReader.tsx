@@ -1,3 +1,4 @@
+import { useQiqiReadingContext } from './useQiqiReadingContext';
 import ReaderMedia from './ReaderMedia';
 import { readerMediaType, resolveReaderMedia, mediaSource } from './mediaFiles';
 import { readerTableComponents } from './markdown/ReaderTable';
@@ -201,6 +202,12 @@ export default function MarkdownReader({
       }
     );
   };
+  useQiqiReadingContext(active, identity, sourceHash, () => ({
+    identity,
+    sourceHash,
+    editable: canEdit,
+    ...selectedTarget(),
+  }));
   const annotate = () => {
     const value = selectedTarget();
     setTarget({ ...value, snippet: value.snippet.slice(0, 2000) });

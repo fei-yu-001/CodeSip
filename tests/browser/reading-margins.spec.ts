@@ -193,7 +193,7 @@ for (const width of [373, 412, 1440]) {
     await expect(chat(page).locator('.qiqi-answer')).toContainText('保存当前数值');
     await expect(
       chat(page).getByRole('checkbox', { name: '本次允许读取这份原文', exact: false }),
-    ).not.toBeChecked();
+    ).toHaveCount(0);
     await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('再举例');
     await chat(page).getByRole('button', { name: '发送', exact: true }).click();
     await expect.poll(() => requests.length).toBe(2);

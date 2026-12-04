@@ -59,9 +59,7 @@ async function setupEdit(page: Page) {
   await chat(page).getByRole('textbox', { name: '模型', exact: true }).fill('synthetic-model');
   await chat(page).getByLabel('API Key', { exact: true }).fill('synthetic-key');
   await chat(page).getByRole('button', { name: '保存 API 设置' }).click();
-  await chat(page)
-    .getByRole('checkbox', { name: /允许七七修改编辑版/ })
-    .check();
+  await expect(chat(page).getByRole('checkbox')).toHaveCount(0);
 }
 async function propose(page: Page) {
   let calls = 0;
@@ -165,9 +163,9 @@ test('directory mounts only opened branches and preserves manual collapse across
     .filter({ has: page.locator(':scope > summary', { hasText: '其他' }) });
   await expect(other).not.toHaveAttribute('open', '');
   await expect(page.locator('.tree').getByText('深层', { exact: true })).toHaveCount(0);
-  await other.locator(':scope > summary').click();
+  await other.locator(':scope > summary > span').click();
   await expect(page.locator('.tree').getByText('深层', { exact: true })).toBeVisible();
-  await other.locator(':scope > summary').click();
+  await other.locator(':scope > summary > span').click();
   await reader(page).getByRole('button', { name: '阅读设置' }).click();
   await expect(other).not.toHaveAttribute('open', '');
 });
@@ -280,4 +278,25 @@ test('a changed source version invalidates the preview before saving', async ({ 
     '文档版本已变化',
   );
   await expect(reader(page).locator('.markdown-content')).toContainText(oldText);
+});
+
+test('Qiqi edits need no permission checkbox and can be undone without touching the imported note', async ({
+  page,
+}) => {
+  await openNote(page);
+  await setupEdit(page);
+  await propose(page);
+  await chat(page).getByRole('button', { name: '确认保存编辑版', exact: true }).click();
+  await expect(reader(page).locator('.markdown-content')).toContainText(newText);
+  await expect(chat(page).getByRole('button', { name: '撤回这次修改' })).toBeVisible();
+  await chat(page).getByRole('button', { name: '撤回这次修改' }).click();
+  await expect(reader(page).locator('.markdown-content')).toContainText(oldText);
+  await expect(reader(page).locator('.markdown-content')).not.toContainText(newText);
+  expect(
+    await (
+      await page.request.get(
+        `/api/libraries/${libraryId}/file?path=${encodeURIComponent('当前/笔记.md')}`,
+      )
+    ).text(),
+  ).toBe(note);
 });

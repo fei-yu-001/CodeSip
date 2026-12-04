@@ -163,7 +163,7 @@ for (const width of [373, 412, 1440]) {
     await expect(chat(page).getByRole('textbox', { name: '给七七的消息' })).not.toBeFocused();
     await expect(
       chat(page).getByRole('checkbox', { name: '本次允许读取这份原文', exact: false }),
-    ).not.toBeChecked();
+    ).toHaveCount(0);
     const bounds = (await chat(page).boundingBox())!;
     expect(bounds.height).toBeLessThanOrEqual(915 * (width < 600 ? 0.6 : 0.73));
     expect(bounds.y).toBeGreaterThan(180);
@@ -192,7 +192,7 @@ for (const width of [373, 412, 1440]) {
     await expect(chat(page).locator('.qiqi-answer')).toContainText('所选常量');
     expect(requests).toHaveLength(1);
     expect(requests[0].messages.at(-1).content).toContain(selected.text);
-    expect(requests[0].tools).toBeUndefined();
+    expect(requests[0].tools.map((tool: any) => tool.function.name)).toContain('read_project_file');
     expect(JSON.stringify(requests)).not.toContain('DO_NOT_SEND_OTHER_FILE');
     expect(await sourceScroll(page)).toBe(retained);
     await send(page, '再举一个例子');

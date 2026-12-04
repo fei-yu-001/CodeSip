@@ -1,3 +1,4 @@
+import { currentQiqiReadingContext } from './useQiqiReadingContext';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { QiqiContext } from './qiqiChat';
 const QiqiPanel = lazy(() => import('./QiqiPanel'));
@@ -21,7 +22,8 @@ export default function QiqiHost({
   }>();
   useEffect(() => {
     let nonce = 0;
-    const open = () => setLaunch({ reading, nonce: ++nonce });
+    const open = () =>
+      setLaunch({ context: currentQiqiReadingContext(userId), reading, nonce: ++nonce });
     const attach = (event: Event) => {
       const context = (event as CustomEvent<QiqiContext>).detail;
       if (context?.identity.userId === userId)

@@ -387,26 +387,6 @@
   color: var(--accent-primary);
 }
 
-.qiqi-source-permission {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  font-size: 13px;
-  color: var(--text-primary);
-}
-.qiqi-source-permission input {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-}
-.qiqi-source-permission small {
-  display: block;
-  margin-top: 2px;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
 .qiqi-edit-preview {
   padding: 16px;
   overflow: auto;
@@ -449,8 +429,8 @@
 }
 .qiqi-reading:not(.qiqi-expanded) .qiqi-panel {
   pointer-events: auto;
-  width: min(440px, 100%);
-  height: min(620px, 72%);
+  width: min(400px, 100%);
+  height: min(580px, 64%);
   border: 1px solid var(--border-hairline);
   border-radius: 20px;
   box-shadow: 0 12px 40px rgb(24 46 37 / 18%);
@@ -493,10 +473,6 @@
 .qiqi-reading:not(.qiqi-expanded) .qiqi-context {
   margin-top: 0;
   padding: 5px 8px;
-}
-.qiqi-reading:not(.qiqi-expanded) .qiqi-source-permission {
-  min-height: 34px;
-  font-size: 12px;
 }
 .qiqi-reading:not(.qiqi-expanded) .qiqi-prompts button {
   padding: 4px 6px;
@@ -584,4 +560,10 @@
   .qiqi-reading:not(.qiqi-expanded) .qiqi-panel {
     height: calc(100% - 48px);
   }
+}
+
+.qiqi-context-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
 }

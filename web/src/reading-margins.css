@@ -1,8 +1,8 @@
-/* Reserve a small, stable margin before the first note is added. Creating or
-   expanding a comment must not reflow the source or change its scroll width. */
+/* Empty readers use the full width. A compact rail appears only for real
+   comments/explanations; expanding a card never reserves another column. */
 .reader-panel .code-reader-container,
 .reader-panel .markdown-reader {
-  --reading-margin-width: 64px;
+  --reading-margin-width: 0px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--reading-margin-width);
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -42,12 +42,6 @@
   scrollbar-width: thin;
   overscroll-behavior: contain;
   background: var(--bg-surface);
-}
-.reader-margin-heading {
-  display: flex;
-  justify-content: center;
-  padding: 4px 0 10px;
-  color: var(--text-secondary);
 }
 .reader-margin .annotations-pills {
   display: flex;
@@ -233,7 +227,7 @@
 @media (max-width: 760px) {
   .reader-panel .code-reader-container,
   .reader-panel .markdown-reader {
-    --reading-margin-width: 52px;
+    --reading-margin-width: 0px;
   }
   .reader-panel .reader-annotations.reader-margin {
     padding: 6px 2px 70px;
@@ -262,5 +256,19 @@
   .annotation-float-layer > .annotation-side-card,
   .annotation-float-layer > .reading-explanation-card {
     max-height: 100%;
+  }
+}
+
+.reader-panel .code-reader-container:has(> .reader-margin:not([hidden])),
+.reader-panel .markdown-reader:has(> .reader-margin:not([hidden])) {
+  --reading-margin-width: 48px;
+}
+.reader-panel .reader-margin[hidden] {
+  display: none;
+}
+@media (max-width: 760px) {
+  .reader-panel .code-reader-container:has(> .reader-margin:not([hidden])),
+  .reader-panel .markdown-reader:has(> .reader-margin:not([hidden])) {
+    --reading-margin-width: 40px;
   }
 }

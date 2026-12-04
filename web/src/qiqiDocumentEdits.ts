@@ -13,12 +13,14 @@ export interface QiqiEditProposal {
   summary: string;
   path: string;
   line: number;
+  readonly applied: boolean;
   apply: (signal: AbortSignal) => Promise<void>;
+  undo: (signal: AbortSignal) => Promise<void>;
 }
 export async function prepareDocumentEdit(context: QiqiContext, signal: AbortSignal) {
   signal.throwIfAborted();
-  if (!context.allowDocumentEdit || !/^[a-f0-9]{64}$/.test(context.sourceHash || ''))
-    throw new Error('请重新引用文档并允许修改编辑版');
+  if (!context.editable || !/^[a-f0-9]{64}$/.test(context.sourceHash || ''))
+    throw new Error('请打开需要修改的笔记');
   const generation = cacheGeneration();
   const identity = context.identity;
   const user = { id: identity.userId, username: '' };
@@ -42,7 +44,7 @@ export async function prepareDocumentEdit(context: QiqiContext, signal: AbortSig
   }
   const entry = await verifyManifest();
   // Editing never fetches another document or blocks on the sync service.
-  const original = await (await fileBlob(user, identity.libraryId, entry, false, signal)).text();
+  const original = await (await fileBlob(user, identity.libraryId, entry, true, signal)).text();
   signal.throwIfAborted();
   const store = documentStore(identity);
   const expected = store.getSnapshot();
@@ -68,7 +70,11 @@ export async function prepareDocumentEdit(context: QiqiContext, signal: AbortSig
       await current();
       const plan = planQiqiEdit(source, edit);
       let applied = false;
+      let saved: ReturnType<typeof store.getSnapshot> | undefined;
       return {
+        get applied() {
+          return applied;
+        },
         oldText: plan.oldText,
         newText: plan.newText,
         summary: plan.summary,
@@ -80,7 +86,15 @@ export async function prepareDocumentEdit(context: QiqiContext, signal: AbortSig
           await current(applySignal);
           applySignal.throwIfAborted();
           store.applyConfirmedEdit(expected, plan.content, entry.hash);
+          saved = store.getSnapshot();
           applied = true;
+        },
+        async undo(undoSignal) {
+          undoSignal.throwIfAborted();
+          if (!applied || !saved) throw new Error('这份修改尚未保存');
+          await verifyManifest(undoSignal);
+          store.restoreConfirmedEdit(saved, expected);
+          applied = false;
         },
       };
     },

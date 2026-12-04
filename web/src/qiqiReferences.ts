@@ -1,5 +1,6 @@
 import type { Manifest } from '../../shared/types';
 import type { QiqiContext } from './qiqiChat';
+import { cacheGeneration } from './data/session';
 import { cached } from './data/localCache';
 import { fileBlob, manifestKey } from './data/libraryRepository';
 
@@ -33,11 +34,12 @@ export async function readQiqiReference(
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
-  if (context.allowSourceRead !== true || !/^[a-f0-9]{64}$/.test(context.sourceHash || ''))
-    throw new Error('这份引用未授权读取原文，请重新选择并勾选授权');
+  if (!/^[a-f0-9]{64}$/.test(context.sourceHash || '')) throw new Error('请先打开要阅读的文件');
+  const generation = cacheGeneration();
   const user = { id: context.identity.userId, username: '' };
   const manifest = await cached<Manifest>(manifestKey(user, context.identity.libraryId));
   signal.throwIfAborted();
+  if (generation !== cacheGeneration()) throw new Error('当前会话已结束');
   const entry = manifest?.files.find((file) => file.path === context.identity.path);
   if (
     !entry ||
@@ -57,6 +59,7 @@ export async function readQiqiReference(
   if (blob.size > 1024 * 1024) throw new Error('这份文件较大，请直接选择需要的片段');
   const text = await blob.text();
   signal.throwIfAborted();
+  if (generation !== cacheGeneration()) throw new Error('当前会话已结束');
   return JSON.stringify({
     path: entry.path,
     sourceVersion: entry.hash,

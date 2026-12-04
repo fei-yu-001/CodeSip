@@ -55,3 +55,25 @@ test('full storage, another tab and session disposal do not apply edits', () => 
   store.dispose();
   assert.throws(() => store.applyConfirmedEdit(initial, 'closed account', hash), /变化/);
 });
+
+test('undo restores the exact previous draft and refuses newer writes, full storage and ended sessions', () => {
+  const store = reset();
+  store.change('my previous draft', hash);
+  const previous = store.getSnapshot();
+  store.applyConfirmedEdit(previous, 'AI edit', hash);
+  const applied = store.getSnapshot();
+  full = true;
+  assert.throws(() => store.restoreConfirmedEdit(applied, previous), /空间不足/);
+  assert.equal(store.getSnapshot(), applied);
+  full = false;
+  store.restoreConfirmedEdit(applied, previous);
+  assert.equal(store.getSnapshot().draft?.content, 'my previous draft');
+  store.applyConfirmedEdit(store.getSnapshot(), 'AI edit again', hash);
+  const second = store.getSnapshot();
+  const key = readerKey('document', identity);
+  memory.set(key, JSON.stringify({ ...second, draft: { ...second.draft, content: 'newer tab' } }));
+  assert.throws(() => store.restoreConfirmedEdit(second, previous), /变化/);
+  assert.match(memory.get(key)!, /newer tab/);
+  store.dispose();
+  assert.throws(() => store.restoreConfirmedEdit(second, previous), /变化/);
+});

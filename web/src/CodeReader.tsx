@@ -1,3 +1,4 @@
+import { useQiqiReadingContext } from './useQiqiReadingContext';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { EditorView } from '@codemirror/view';
 import { Compartment, EditorState, StateEffect } from '@codemirror/state';
@@ -344,6 +345,11 @@ export default function CodeReader({
         : view.state.sliceDoc(selection.from, selection.to),
     };
   };
+  useQiqiReadingContext(active, identity, sourceHash, () => ({
+    identity,
+    sourceHash,
+    ...selectedTarget(),
+  }));
   const positionKey = readerKey('position', identity);
   const scrollToLine = (value: number) => {
     const view = viewRef.current;

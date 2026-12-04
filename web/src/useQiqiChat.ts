@@ -1,3 +1,4 @@
+import { qiqiProjectTools } from './qiqiProject';
 import type { QiqiEditProposal } from './qiqiDocumentEdits';
 import { useEffect, useRef, useState } from 'react';
 import { onPrivateDataCleared } from './data/session';
@@ -100,13 +101,24 @@ export function useQiqiChat(userId: string) {
   const generate = (history: QiqiMessage[]) => {
     if (controller.current || !validSession.current) return false;
     validateQiqiConfig(config);
+    const attached = history.at(-1)?.context;
+    if (attached && attached.identity.userId !== userId)
+      throw new Error('当前账号无法读取这份文件');
+    const previousProject = [...current.messages].reverse().find((message) => message.context)
+      ?.context?.identity.libraryId;
+    const switchingProject =
+      !!attached && !!previousProject && previousProject !== attached.identity.libraryId;
+    if (switchingProject && conversations.length >= 20) {
+      setError('已保留 20 段对话，请先删除不再需要的对话');
+      return false;
+    }
+    if (switchingProject) history = history.slice(-1);
     const abort = new AbortController();
     controller.current = abort;
     const deadline = AbortSignal.timeout(120000);
     const signal = AbortSignal.any([abort.signal, deadline]);
-    const id = current.id,
+    const id = switchingProject ? crypto.randomUUID() : current.id,
       answerId = crypto.randomUUID();
-    const attached = [...history].reverse().find((message) => message.context)?.context;
     const update = (content: string, status: QiqiMessage['status']) => {
       if (!validSession.current || controller.current !== abort) return;
       setConversations((values) =>
@@ -123,27 +135,21 @@ export function useQiqiChat(userId: string) {
         ),
       );
     };
+    const next: QiqiConversation = {
+      id,
+      title: history[0]?.content.slice(0, 24) || '新对话',
+      updatedAt: Date.now(),
+      messages: [
+        ...history,
+        { id: answerId, role: 'assistant', content: '', context: attached, status: 'stopped' },
+      ],
+    };
     setConversations((values) =>
-      values.map((value) =>
-        value.id !== id
-          ? value
-          : {
-              ...value,
-              title: history[0]?.content.slice(0, 24) || '新对话',
-              updatedAt: Date.now(),
-              messages: [
-                ...history,
-                {
-                  id: answerId,
-                  role: 'assistant',
-                  content: '',
-                  context: attached,
-                  status: 'stopped',
-                },
-              ],
-            },
-      ),
+      switchingProject
+        ? [next, ...values]
+        : values.map((value) => (value.id === id ? next : value)),
     );
+    if (switchingProject) setActiveId(id);
     setProposal(undefined);
     setRunning(true);
     setActivity('正在回答…');
@@ -151,14 +157,25 @@ export function useQiqiChat(userId: string) {
     void (async () => {
       let partial = '';
       try {
-        let edits:
-          Awaited<ReturnType<typeof import('./qiqiDocumentEdits').prepareDocumentEdit>> | undefined;
-        if (attached?.allowDocumentEdit) {
-          if (!validSession.current || attached.identity.userId !== userId)
-            throw new Error('当前账号无法修改这份文档');
-          const { prepareDocumentEdit } = await import('./qiqiDocumentEdits');
-          edits = await prepareDocumentEdit(attached, signal);
-        }
+        let edits: ReturnType<typeof import('./qiqiDocumentEdits').prepareDocumentEdit> | undefined;
+        const ensureCurrent = (context = attached) => {
+          signal.throwIfAborted();
+          if (
+            !validSession.current ||
+            controller.current !== abort ||
+            context?.identity.userId !== userId
+          )
+            throw new Error('当前会话已结束');
+        };
+        const editing = async () => {
+          ensureCurrent();
+          if (!edits)
+            edits = import('./qiqiDocumentEdits').then(({ prepareDocumentEdit }) =>
+              prepareDocumentEdit(attached!, signal),
+            );
+          return edits;
+        };
+        const project = attached?.sourceHash ? qiqiProjectTools(attached) : undefined;
         const answer = await streamQiqi({
           config,
           messages: history,
@@ -166,7 +183,8 @@ export function useQiqiChat(userId: string) {
           onActivity: (text) => {
             if (validSession.current && controller.current === abort) setActivity(text);
           },
-          proposeEdit: edits
+          project,
+          proposeEdit: attached?.editable
             ? async (context, edit, editSignal) => {
                 if (
                   !validSession.current ||
@@ -174,7 +192,7 @@ export function useQiqiChat(userId: string) {
                   context.identity.userId !== userId
                 )
                   throw new Error('当前会话已结束');
-                const value = await edits!.propose(edit);
+                const value = await (await editing()).propose(edit);
                 editSignal.throwIfAborted();
                 if (!validSession.current || controller.current !== abort)
                   throw new Error('当前会话已结束');
@@ -189,9 +207,9 @@ export function useQiqiChat(userId: string) {
           readReference: async (context, startLine, lineCount, readSignal) => {
             if (!validSession.current || context.identity.userId !== userId)
               throw new Error('当前账号无法读取这份引用');
-            if (edits) return edits.read(startLine, lineCount);
-            const { readQiqiReference } = await import('./qiqiReferences');
-            return readQiqiReference(context, startLine, lineCount, readSignal);
+            if (project)
+              return project.readFile(context.identity.path, startLine, lineCount, readSignal);
+            throw new Error('请先打开要阅读的文件');
           },
           onText: (text) => {
             partial = text;

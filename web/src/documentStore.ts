@@ -142,8 +142,7 @@ class DocumentStore {
     };
     return this.persist({ copy: this.state.copy, draft: { ...draft, content } });
   };
-  // One local compare-and-save; no remote request and no state change if storage fails.
-  applyConfirmedEdit = (expected: CopyState, content: string, sourceHash: string) => {
+  private assertEditState(expected: CopyState) {
     if (
       this.disposed ||
       this.corrupt ||
@@ -154,6 +153,16 @@ class DocumentStore {
       !sameCopyState(read(this.key), expected)
     )
       throw new Error('编辑版已变化或正在同步，请重新让七七生成修改');
+  }
+  // Both save and undo compare memory AND persisted state before changing a copy.
+  restoreConfirmedEdit = (expected: CopyState, previous: CopyState) => {
+    this.assertEditState(expected);
+    if (!writeCopyStateToStorage(this.key, previous, this.state, false).ok)
+      throw new Error('本机空间不足，未能撤回修改');
+    this.patch({ ...previous, storageError: '' });
+  };
+  applyConfirmedEdit = (expected: CopyState, content: string, sourceHash: string) => {
+    this.assertEditState(expected);
     const draft = this.state.draft || {
       content: '',
       baseHash: this.state.copy?.baseHash || sourceHash,

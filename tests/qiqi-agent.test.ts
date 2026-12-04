@@ -18,7 +18,6 @@ const question: QiqiMessage = {
     line: 1,
     snippet: '// selected',
     sourceHash: 'a'.repeat(64),
-    allowSourceRead: true,
   },
 };
 const reply = (content: string) =>
@@ -90,9 +89,9 @@ test('Pi executes the permitted tool and sends its result back to the configured
   assert.equal(activity.at(-1), '');
 });
 
-test('prior permission does not enable tools on a later message or after a restored conversation', async () => {
+test('history alone cannot enable tools without a current reading context', async () => {
   for (const messages of [
-    [{ ...question, context: { ...question.context!, allowSourceRead: false } }],
+    [{ ...question, context: undefined }],
     [question, { id: 'q2', role: 'user' as const, content: '继续' }],
   ]) {
     await run({
@@ -242,8 +241,8 @@ test('repeated tool calls are bounded and never marked as a completed answer', a
     }),
     /上限/,
   );
-  assert.equal(calls, 4);
-  assert.equal(reads, 3);
+  assert.equal(calls, 12);
+  assert.equal(reads, 12);
 });
 
 test('reference extraction has accurate mixed-newline line numbers and bounded output', () => {
@@ -260,12 +259,12 @@ test('reference extraction has accurate mixed-newline line numbers and bounded o
   assert.throws(() => referenceLines('one', 0, 1), /行号/);
 });
 
-test('ungranted or unversioned references fail before touching storage or the network', async () => {
-  for (const context of [
-    { ...question.context!, allowSourceRead: false },
-    { ...question.context!, sourceHash: '' },
-  ])
-    await assert.rejects(readQiqiReference(context, 1, 1, new AbortController().signal), /未授权/);
+test('unversioned references fail before touching storage or the network', async () => {
+  for (const context of [{ ...question.context!, sourceHash: '' }])
+    await assert.rejects(
+      readQiqiReference(context, 1, 1, new AbortController().signal),
+      /请先打开/,
+    );
 });
 
 test('quoted source text is passed intact without silently cutting a JSON result', async () => {
@@ -281,7 +280,7 @@ test('quoted source text is passed intact without silently cutting a JSON result
   });
 });
 
-test('document edit tool requires this send permission and only proposes a change', async () => {
+test('note context enables edits directly and produces a reviewable proposal', async () => {
   const edit = { oldText: 'old', newText: 'new', summary: '修正表述' };
   let proposals = 0,
     calls = 0;
@@ -289,12 +288,12 @@ test('document edit tool requires this send permission and only proposes a chang
     messages: [
       {
         ...question,
-        context: { ...question.context!, allowSourceRead: false, allowDocumentEdit: true },
+        context: { ...question.context!, editable: true },
       },
     ],
     readReference: async () => '当前编辑版',
     proposeEdit: async (context, value) => {
-      assert.equal(context.allowDocumentEdit, true);
+      assert.equal(context.editable, true);
       assert.deepEqual(value, edit);
       proposals++;
       return JSON.stringify({ status: 'awaiting_user_confirmation' });
@@ -325,7 +324,7 @@ test('document edits reject unexpected paths and malformed arguments before prop
   ]) {
     let calls = 0;
     await run({
-      messages: [{ ...question, context: { ...question.context!, allowDocumentEdit: true } }],
+      messages: [{ ...question, context: { ...question.context!, editable: true } }],
       proposeEdit: async () => {
         assert.fail('invalid edit reached persistence');
       },
@@ -333,4 +332,55 @@ test('document edits reject unexpected paths and malformed arguments before prop
         ++calls === 1 ? call(edit as any, 'propose_document_edit') : reply('需要重新生成修改。'),
     });
   }
+});
+
+test('larger document suggestions pass the transport and schema without an extra edit grant', async () => {
+  const edit = { oldText: 'old', newText: '改写后的说明。'.repeat(3000), summary: '完整改写' };
+  let calls = 0,
+    proposed = false;
+  await run({
+    messages: [{ ...question, context: { ...question.context!, editable: true } }],
+    proposeEdit: async (_context, value) => {
+      assert.deepEqual(value, edit);
+      proposed = true;
+      return '已准备修改预览';
+    },
+    fetcher: async () =>
+      ++calls === 1 ? call(edit, 'propose_document_edit') : reply('请查看修改。'),
+  });
+  assert.equal(proposed, true);
+});
+
+test('Pi can discover, search and read a related file through the project tools', async () => {
+  const invoked: string[] = [];
+  let requests = 0;
+  await run({
+    project: {
+      listFiles: async (query, offset) => {
+        assert.deepEqual([query, offset], ['', 0]);
+        invoked.push('list');
+        return 'src/Service.java';
+      },
+      search: async (query, offset) => {
+        assert.deepEqual([query, offset], ['Service', 0]);
+        invoked.push('search');
+        return 'src/Controller.java:2';
+      },
+      readFile: async (path, start, count) => {
+        assert.deepEqual([path, start, count], ['src/Service.java', 1, 3]);
+        invoked.push('read');
+        return 'actual related implementation';
+      },
+    },
+    fetcher: async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (++requests === 1) return call({ query: '', offset: 0 }, 'list_project_files');
+      if (requests === 2) return call({ query: 'Service', offset: 0 }, 'search_project');
+      if (requests === 3)
+        return call({ path: 'src/Service.java', startLine: 1, lineCount: 3 }, 'read_project_file');
+      assert.equal(body.messages.at(-1).content, 'actual related implementation');
+      return reply('已核对调用关系。');
+    },
+  });
+  assert.deepEqual(invoked, ['list', 'search', 'read']);
 });

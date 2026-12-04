@@ -187,11 +187,11 @@ export function AnnotationPanel({
   };
   return (
     <>
-      <aside className="reader-annotations reader-margin" aria-label="阅读批注">
-        <div className="reader-margin-heading" title="批注与七七解释">
-          <MessageCircle size={16} />
-          <span className="reader-margin-label">批注与解释</span>
-        </div>
+      <aside
+        className="reader-annotations reader-margin"
+        aria-label="阅读批注"
+        hidden={!annotations.length && !explanations.length && !legacy.length && !error}
+      >
         {error && <p role="alert">{error}</p>}
         <div className="annotations-pills">
           {annotations.map((item) => (

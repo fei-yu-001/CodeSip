@@ -143,7 +143,7 @@ export default function QiqiSettings({
       </label>
       <p>默认只在当前页面使用密钥。勾选后保存在此浏览器，退出账号时清除。</p>
       <p>
-        浏览器直接连接该地址，接口需允许跨域访问（CORS）。发送的内容包括此对话和你添加的引用；不会自动读取其他文件。
+        浏览器直接连接该地址，接口需允许跨域访问（CORS）。发送的内容包括此对话和你添加的引用；会按问题查阅当前项目的相关文件。
       </p>
       {error && <p role="alert">{error}</p>}
       <div className="qiqi-actions">

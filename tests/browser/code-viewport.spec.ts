@@ -127,16 +127,15 @@ async function expectContained(page: Page, wrapped: boolean) {
     const view = element.getBoundingClientRect();
     const surface = element.querySelector('.cm-scroller')!;
     const body = element.closest('.document-body')!.getBoundingClientRect();
-    const margin = element
-      .closest('.reader-panel')!
-      .querySelector('.reader-margin')!
-      .getBoundingClientRect();
+    const rail = element.closest('.reader-panel')!.querySelector<HTMLElement>('.reader-margin')!;
+    const margin = rail.getBoundingClientRect();
     return {
       pageWidth: document.documentElement.scrollWidth,
       windowWidth: innerWidth,
       readerWidth: view.width,
       bodyWidth: body.width,
       marginWidth: margin.width,
+      marginHidden: rail.hidden,
       marginLeft: margin.left,
       readerRight: view.right,
       bottom: view.bottom,
@@ -147,14 +146,18 @@ async function expectContained(page: Page, wrapped: boolean) {
     };
   });
   expect(geometry.pageWidth).toBeLessThanOrEqual(geometry.windowWidth + 1);
-  // The permanent comment margin shares the reader row. Both columns together
-  // fill the document body, with no unexplained gap or overlap.
+  // Empty readers fill the row. Real comments share it with a compact rail;
+  // neither state may leave an unexplained gap or overlap.
   expect(Math.abs(geometry.readerWidth + geometry.marginWidth - geometry.bodyWidth)).toBeLessThan(
     2,
   );
-  expect(Math.abs(geometry.marginLeft - geometry.readerRight)).toBeLessThan(2);
-  expect(geometry.marginWidth).toBeGreaterThanOrEqual(48);
-  expect(geometry.marginWidth).toBeLessThanOrEqual(64);
+  if (geometry.marginHidden) {
+    expect(geometry.marginWidth).toBe(0);
+    expect(geometry.readerWidth).toBeCloseTo(geometry.bodyWidth, 0);
+  } else {
+    expect(Math.abs(geometry.marginLeft - geometry.readerRight)).toBeLessThan(2);
+    expect(geometry.marginWidth).toBe(geometry.windowWidth <= 760 ? 40 : 48);
+  }
   expect(geometry.bottom).toBeLessThanOrEqual(geometry.bodyBottom + 1);
   expect(geometry.transform).toBe('none');
   if (wrapped) expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
