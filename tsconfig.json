@@ -15,10 +15,12 @@
   "include": [
     "server",
     "web/src",
+    "workbench/src",
     "plugin/src",
     "shared",
     "tests",
     "vite.config.ts",
+    "vite.workbench.config.ts",
     "playwright.config.ts"
   ]
 }

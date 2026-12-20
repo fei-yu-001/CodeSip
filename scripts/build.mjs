@@ -48,10 +48,15 @@ await writeFile(
   `const VERSION=${JSON.stringify(version)};const ASSETS=${JSON.stringify(assets)};\n` +
     workerSource,
 );
-await import('./build-plugin.mjs');
-const { zipSync } = await import('fflate');
-const entries = {};
-for (const file of await walk('dist/obsidian/codesip-sync'))
-  entries['codesip-sync/' + path.basename(file)] = new Uint8Array(await readFile(file));
-await writeFile('dist/web/codesip-obsidian.zip', zipSync(entries));
-console.log('Built web reader, Rust API and Obsidian plugin.');
+if (process.env.CODESIP_EDITION === 'store') {
+  console.log('Built offline store reader.');
+} else {
+  await import('./build-plugin.mjs');
+  const { zipSync } = await import('fflate');
+  const entries = {};
+  for (const file of await walk('dist/obsidian/codesip-sync'))
+    entries['codesip-sync/' + path.basename(file)] = new Uint8Array(await readFile(file));
+  await writeFile('dist/web/codesip-obsidian.zip', zipSync(entries));
+  await buildWeb({ configFile: 'vite.workbench.config.ts' });
+  console.log('Built web reader, workbench, Rust API and Obsidian plugin.');
+}

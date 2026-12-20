@@ -16,6 +16,14 @@ test-results/
 *.p12
 *.p7b
 *.cer
+*.csr
+*.pfx
+*.jks
+*.keystore
+*.hap
+*.hsp
+*.app
+*.apk
 *.zip
 *.tar.gz
 .DS_Store
@@ -30,12 +38,33 @@ harmony/.sign/
 server-rust/target/
 
 harmony/entry/src/main/resources/rawfile/local-reader/
+harmony/entry/src/main/resources/rawfile/app/
+
+# Android WebView shell. Reader assets are staged by scripts/stage-android.mjs.
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+android/app/src/main/assets/app/
 
 # Personal notes and local note automation stay on this machine.
 /vault_export/
 /memory/
 /scripts/format-notes.py
 /scripts/deploy-notes.py
+
+# Local release notes, operator files and personal artwork.
+/docs/*-2026-*.md
+/server-private/
+/deploy/*
+!/deploy/*.example.conf
+!/deploy/codesip-backup.service
+!/deploy/codesip-backup.timer
+/web/public/qiqi-avatar.jpg
+/first-login.md
+*.env
+!.env.example
 
 # Windows desktop build outputs (profiles live outside the repository).
 desktop/**/bin/

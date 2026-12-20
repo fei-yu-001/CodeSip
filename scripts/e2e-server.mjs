@@ -1,20 +1,23 @@
 import Fastify from 'fastify';
 import { request as httpRequest } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { startRust, readyRust, stopRust } from './rust.mjs';
 import { installUpdateFixtures } from './e2e-updates.mjs';
 
 // The small proxy provides synthetic service-worker update fixtures only.
 // Every API request, authentication check and database write runs in Rust.
+await mkdir(path.resolve('.local'), { recursive: true });
 const temporary = await mkdtemp(path.resolve('.local/rust-browser-'));
 const child = startRust({
   HOST: '127.0.0.1',
   PORT: '0',
   NODE_ENV: 'test',
+  CODESIP_CROSS_SITE_COOKIES: 'on',
   CODESIP_DB: path.join(temporary, 'browser.sqlite'),
   CODESIP_SETUP_TOKEN: 'browser-test-setup-key',
   CODESIP_PUBLIC_URL: 'http://127.0.0.1:4319',
+  CODESIP_ALLOWED_ORIGINS: 'https://codesip-local.invalid',
   CODESIP_RATE_LIMIT: 'off',
 });
 const address = await readyRust(child);

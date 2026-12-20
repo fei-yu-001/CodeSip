@@ -1,9 +1,12 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { compactKatexFonts } from './scripts/client-resources';
+import { compactKatexFonts } from './scripts/client-resources.ts';
 import { fileURLToPath } from 'node:url';
+const edition = process.env.CODESIP_EDITION ?? 'oss';
+if (edition !== 'store' && edition !== 'oss') throw new Error('Expected CODESIP_EDITION=store or oss');
 export default defineConfig({
   root: 'web',
+  define: { __CODESIP_EDITION__: JSON.stringify(edition) },
   plugins: [
     react(),
     {
@@ -19,6 +22,15 @@ export default defineConfig({
   // the browser variants of these helpers require document.createElement.
   resolve: {
     alias: {
+      ...(edition === 'store' ? {
+        './account/useAccountSession': fileURLToPath(new URL('./web/src/offline/session.ts', import.meta.url)),
+        ...Object.fromEntries(
+          ['./QiqiHost', './ReadingExplanationCard', './LanSyncDialog', './ImportDialog',
+            './account/AccountDialog', './account/AuthScreen'].map((id) => [
+            id, fileURLToPath(new URL('./web/src/offline/Unavailable.ts', import.meta.url)),
+          ]),
+        ),
+      } : {}),
       'hast-util-from-html-isomorphic': fileURLToPath(
         import.meta.resolve('hast-util-from-html-isomorphic'),
       ),

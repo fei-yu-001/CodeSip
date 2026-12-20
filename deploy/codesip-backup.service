@@ -1,0 +1,7 @@
+[Unit]
+Description=CodeSip scheduled SQLite backup
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/harmonyos/services/codesip/current/deploy/backup.py

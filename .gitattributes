@@ -1,0 +1,6 @@
+# Leave operator files and internal notes out of source archives.
+/AGENTS.md export-ignore
+/docs/*-2026-*.md export-ignore
+/deploy/* export-ignore
+/deploy/*.example.conf -export-ignore
+/web/public/qiqi-avatar.jpg export-ignore
