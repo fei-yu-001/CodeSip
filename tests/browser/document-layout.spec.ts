@@ -1,4 +1,4 @@
-import { test, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Locator, type Page } from './fixtures';
 import { readFile } from 'node:fs/promises';
 import { readerControl } from './reader-controls';
 import { zipSync, strToU8 } from 'fflate';
@@ -238,7 +238,7 @@ for (const width of [373, 412, 1440]) {
     await expect(startup).toBeVisible();
     expect(
       await startup
-        .locator('.startup-art')
+        .locator('.startup-mark img')
         .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0),
     ).toBe(true);
     await page.screenshot({ path: `${screenshots}/startup-${width}.png` });
@@ -258,15 +258,9 @@ for (const width of [373, 412, 1440]) {
     releaseAccount();
     await expect(page.getByRole('heading', { name: '代码项目', exact: true })).toBeVisible();
     await expect(startup).toHaveCount(0);
-    const theme = page.getByRole('button', { name: '切换明暗主题', exact: true });
-    await expect(theme).toBeInViewport();
-    expect(
-      await theme.locator('span').evaluate((el) => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        return range.getClientRects().length;
-      }),
-    ).toBe(1);
+    const settings = page.getByRole('button', { name: '系统设置', exact: true });
+    await expect(settings).toBeVisible();
+    await expect(settings).toBeInViewport();
     await page.screenshot({ path: `${screenshots}/dashboard-${width}.png` });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
       true,

@@ -1,43 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { qiqiProvider, isQiqiProvider } from '../web/src/qiqiProviders';
-import { qiqiEndpoint, streamQiqi } from '../web/src/qiqiChat';
-test('preset has the three exact gateway model IDs and a canonical chat endpoint', () => {
-  assert.deepEqual(
-    qiqiProvider.models.map((model) => model.id),
-    ['deepseek-ai/DeepSeek-V4.1-Flash-1017', 'GLM-5.3', 'zai-org/GLM-5.3-Flash'],
-  );
-  assert.equal(
-    qiqiEndpoint(qiqiProvider.baseUrl),
-    'https://ai.ximupowers.tech/v1/chat/completions',
-  );
-  for (const suffix of ['', '/', '/v1', '/v1/', '/v1/chat/completions'])
-    assert.equal(isQiqiProvider(`https://ai.ximupowers.tech${suffix}`), true);
-  for (const url of [
-    'https://ai.ximupowers.tech.evil.example/v1',
-    'http://ai.ximupowers.tech/v1',
-    'https://ai.ximupowers.tech/custom',
-    'https://key@ai.ximupowers.tech/v1',
-    'https://ai.ximupowers.tech/v1?key=secret',
-  ])
-    assert.equal(isQiqiProvider(url), false);
+import { assistantModels } from '../web/src/qiqiProviders';
+import { emptyQiqiConfig, qiqiEndpoint, streamQiqi } from '../web/src/qiqiChat';
+
+test('an unconfigured assistant has no gateway, credential or model', () => {
+  const config = emptyQiqiConfig();
+  assert.equal(config.name, '阅读助手');
+  assert.equal(config.apiKey, '');
+  assert.equal(config.baseUrl, '');
+  assert.equal(config.model, '');
+  assert.deepEqual(config.models, []);
+  assert.throws(() => qiqiEndpoint(config.baseUrl), /填写完整/);
 });
-test('each selected preset model is forwarded unchanged and keys never enter the payload', async () => {
-  for (const model of qiqiProvider.models) {
+
+test('model IDs keep their spelling and order within the configuration limits', () => {
+  assert.deepEqual(assistantModels([' team/a ', '', 'Model-1', 'team/a']), ['team/a', 'Model-1']);
+  assert.throws(() => assistantModels(['a'.repeat(201)]), /200/);
+  assert.throws(() => assistantModels(Array.from({ length: 41 }, (_, index) => String(index))), /40/);
+});
+
+test('a configured gateway receives the chosen model with the key only in its request header', async () => {
+  const baseUrl = 'https://model.example/v1';
+  for (const model of ['team/a', 'Model-1']) {
     await streamQiqi({
-      config: {
-        baseUrl: qiqiProvider.baseUrl,
-        model: model.id,
-        apiKey: 'synthetic-key',
-        rememberKey: false,
-      },
+      config: { baseUrl, model, apiKey: 'synthetic-key', rememberKey: false },
       messages: [{ id: 'question', role: 'user', content: '合成测试问题' }],
       signal: new AbortController().signal,
       onText: () => {},
       fetcher: async (url, init) => {
-        assert.equal(url, qiqiEndpoint(qiqiProvider.baseUrl));
-        const body = JSON.parse(String(init?.body));
-        assert.equal(body.model, model.id);
+        assert.equal(url, qiqiEndpoint(baseUrl));
+        assert.equal(JSON.parse(String(init?.body)).model, model);
         assert.equal(String(init?.body).includes('synthetic-key'), false);
         assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer synthetic-key');
         return Response.json({ choices: [{ message: { content: '合成回答' } }] });

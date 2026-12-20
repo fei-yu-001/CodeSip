@@ -371,6 +371,7 @@ test('Pi can discover, search and read a related file through the project tools'
         invoked.push('read');
         return 'actual related implementation';
       },
+      resolveNoteLinks: async () => JSON.stringify({ outgoing: [], incoming: [] }),
     },
     fetcher: async (_url, init) => {
       const body = JSON.parse(String(init?.body));
@@ -383,4 +384,110 @@ test('Pi can discover, search and read a related file through the project tools'
     },
   });
   assert.deepEqual(invoked, ['list', 'search', 'read']);
+});
+
+test('reading toolbox exposes annotations, summaries, link resolution and anchored proposal only for the active context', async () => {
+  const payloads: any[] = [];
+  const proposed: any[] = [];
+  let annotationReads = 0;
+  let linkReads = 0;
+  const project = {
+    listFiles: async () => JSON.stringify({ files: [] }),
+    search: async () => JSON.stringify({ results: [] }),
+    readFile: async (path: string, line: number, count: number) => {
+      assert.equal(path, 'source.ts');
+      assert.deepEqual([line, count], [3, 1]);
+      return JSON.stringify({ text: '3: const value = 3;' });
+    },
+    resolveNoteLinks: async (path: string) => {
+      linkReads++;
+      assert.equal(path, 'notes/current.md');
+      return JSON.stringify({ outgoing: [{ path: 'notes/related.md' }], incoming: [] });
+    },
+  };
+  let step = 0;
+  const answer = await run({
+    project,
+    listAnnotations: async (scope, folder) => {
+      annotationReads++;
+      assert.equal(scope, 'project');
+      assert.equal(folder, 'notes');
+      return JSON.stringify({ files: [{ path: 'notes/current.md', annotations: [] }] });
+    },
+    proposeAnnotation: async (context, annotation) => {
+      proposed.push({ context, annotation });
+      return JSON.stringify({ status: 'awaiting_user_confirmation', ...annotation });
+    },
+    fetcher: async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      payloads.push(body);
+      const tools = body.tools.map((tool: any) => tool.function.name);
+      if (step === 0) {
+        for (const name of [
+          'list_annotations',
+          'compile_reading_summary',
+          'propose_annotation',
+          'resolve_note_links',
+        ])
+          assert.ok(tools.includes(name), name);
+        step++;
+        return call({ scope: 'project', folder: 'notes' }, 'list_annotations');
+      }
+      if (step === 1) {
+        step++;
+        return call({ path: 'notes/current.md' }, 'resolve_note_links');
+      }
+      if (step === 2) {
+        step++;
+        return call(
+          { line: 3, snippet: 'const value = 3;', note: '该变量保存数值。' },
+          'propose_annotation',
+        );
+      }
+      assert.match(body.messages.at(-1).content, /awaiting_user_confirmation/);
+      return reply('批注预览已生成，等待你确认。');
+    },
+  });
+  assert.equal(answer, '批注预览已生成，等待你确认。');
+  assert.equal(annotationReads, 1);
+  assert.equal(linkReads, 1);
+  assert.equal(proposed.length, 1);
+  assert.equal(proposed[0].context.identity.path, 'source.ts');
+  assert.deepEqual(proposed[0].annotation, {
+    line: 3,
+    snippet: 'const value = 3;',
+    note: '该变量保存数值。',
+  });
+});
+
+test('summary tool only collects bounded annotations; it does not write them', async () => {
+  let reads = 0;
+  const result = await run({
+    listAnnotations: async (scope, folder) => {
+      reads++;
+      assert.equal(scope, 'project');
+      assert.equal(folder, 'notes');
+      return JSON.stringify({
+        files: [{ path: 'notes/current.md', annotations: [{ line: 2, note: 'summary source' }] }],
+      });
+    },
+    compileSummary: async (folder) => {
+      reads++;
+      assert.equal(folder, 'notes');
+      return JSON.stringify({
+        files: [{ path: 'notes/current.md', annotations: [{ line: 2, note: 'summary source' }] }],
+      });
+    },
+    fetcher: async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (!body.messages.some((message: any) => message.role === 'tool')) {
+        assert.ok(body.tools.some((tool: any) => tool.function.name === 'compile_reading_summary'));
+        return call({ folder: 'notes' }, 'compile_reading_summary');
+      }
+      assert.match(body.messages.at(-1).content, /summary source/);
+      return reply('阅读总结草稿');
+    },
+  });
+  assert.equal(result, '阅读总结草稿');
+  assert.equal(reads, 1);
 });

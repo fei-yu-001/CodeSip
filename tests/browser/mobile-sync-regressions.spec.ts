@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 import type { Library, Manifest } from '../../shared/types';
 
@@ -6,7 +6,7 @@ const origin = 'http://127.0.0.1:4319';
 let userId = '';
 let ids: string[] = [];
 const activeReader = (page: Page) => page.locator('.reader-panel:not([hidden])');
-const chat = (page: Page) => page.getByRole('dialog', { name: '七七', exact: true });
+const chat = (page: Page) => page.getByRole('dialog', { name: '阅读助手', exact: true });
 
 test.beforeEach(async ({ page }) => {
   ids = [];
@@ -71,16 +71,16 @@ for (const width of [373, 412, 1440]) {
       await expect(
         activeReader(page).getByRole('heading', { name: 'Mobile Qiqi entry' }),
       ).toBeVisible();
-      const launcher = page.getByRole('button', { name: '打开七七', exact: true });
+      const launcher = page.getByRole('button', { name: '打开阅读助手', exact: true });
       await expect(launcher).toBeVisible();
-      await expect(launcher).toContainText('七七');
+      await expect(launcher).toContainText('阅读助手');
       await page.screenshot({ path: '.local/mobile-sync-fix-20261128/toolbar-' + width + '.png' });
       await launcher.click();
       await expect(chat(page)).toBeVisible();
       await chat(page)
-        .getByRole('textbox', { name: '给七七的消息' })
+        .getByRole('textbox', { name: '给阅读助手的消息' })
         .fill('Keep my conversation draft');
-      await chat(page).getByRole('button', { name: '关闭七七' }).click();
+      await chat(page).getByRole('button', { name: '关闭阅读助手' }).click();
       await expect(launcher).toBeFocused();
       // Closing a sheet completes an asynchronous history.back(). Wait before
       // direct hash navigation, as the real file picker does through navigateHash.
@@ -90,11 +90,11 @@ for (const width of [373, 412, 1440]) {
       }, library.id);
       await expect(activeReader(page).locator('.cm-content')).toContainText('export const value');
       await launcher.click();
-      await expect(chat(page).getByRole('textbox', { name: '给七七的消息' })).toHaveValue(
+      await expect(chat(page).getByRole('textbox', { name: '给阅读助手的消息' })).toHaveValue(
         'Keep my conversation draft',
       );
-      await expect(page.getByRole('dialog', { name: '七七', exact: true })).toHaveCount(1);
-      await chat(page).getByRole('button', { name: '七七 API 设置' }).click();
+      await expect(page.getByRole('dialog', { name: '阅读助手', exact: true })).toHaveCount(1);
+      await chat(page).getByRole('button', { name: '阅读助手 API 设置' }).click();
       await expect(chat(page).getByLabel('API Key', { exact: true })).toBeVisible();
       await expect(chat(page).getByRole('combobox', { name: '模型', exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(

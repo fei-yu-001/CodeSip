@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { cleanupLibraries } from './library-cleanup';
+import { test, expect, type Page } from './fixtures';
 const origin = 'http://127.0.0.1:4319';
 test.use({ serviceWorkers: 'block' });
 
@@ -229,3 +230,5 @@ test('legacy native bridge has four visible checks per minute, none while hidden
   await expect(page.getByRole('dialog', { name: '导入笔记库', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toContainText('idle.md');
 });
+
+cleanupLibraries(test);

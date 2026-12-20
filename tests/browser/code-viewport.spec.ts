@@ -1,4 +1,4 @@
-import { test, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Locator, type Page } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 import { closeReaderTools, readerControl } from './reader-controls';
 
@@ -127,17 +127,13 @@ async function expectContained(page: Page, wrapped: boolean) {
     const view = element.getBoundingClientRect();
     const surface = element.querySelector('.cm-scroller')!;
     const body = element.closest('.document-body')!.getBoundingClientRect();
-    const rail = element.closest('.reader-panel')!.querySelector<HTMLElement>('.reader-margin')!;
-    const margin = rail.getBoundingClientRect();
     return {
       pageWidth: document.documentElement.scrollWidth,
       windowWidth: innerWidth,
       readerWidth: view.width,
       bodyWidth: body.width,
-      marginWidth: margin.width,
-      marginHidden: rail.hidden,
-      marginLeft: margin.left,
-      readerRight: view.right,
+      readerLeft: view.left,
+      bodyLeft: body.left,
       bottom: view.bottom,
       bodyBottom: body.bottom,
       scrollWidth: surface.scrollWidth,
@@ -146,18 +142,9 @@ async function expectContained(page: Page, wrapped: boolean) {
     };
   });
   expect(geometry.pageWidth).toBeLessThanOrEqual(geometry.windowWidth + 1);
-  // Empty readers fill the row. Real comments share it with a compact rail;
-  // neither state may leave an unexplained gap or overlap.
-  expect(Math.abs(geometry.readerWidth + geometry.marginWidth - geometry.bodyWidth)).toBeLessThan(
-    2,
-  );
-  if (geometry.marginHidden) {
-    expect(geometry.marginWidth).toBe(0);
-    expect(geometry.readerWidth).toBeCloseTo(geometry.bodyWidth, 0);
-  } else {
-    expect(Math.abs(geometry.marginLeft - geometry.readerRight)).toBeLessThan(2);
-    expect(geometry.marginWidth).toBe(geometry.windowWidth <= 760 ? 40 : 48);
-  }
+  // Inline annotation strips never reserve a column: the reader owns the row.
+  expect(geometry.readerWidth).toBeCloseTo(geometry.bodyWidth, 0);
+  expect(Math.abs(geometry.readerLeft - geometry.bodyLeft)).toBeLessThan(2);
   expect(geometry.bottom).toBeLessThanOrEqual(geometry.bodyBottom + 1);
   expect(geometry.transform).toBe('none');
   if (wrapped) expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
@@ -180,9 +167,28 @@ async function openFile(page: Page, path: string) {
   await settled(page);
 }
 
+async function openCodeSettings(page: Page) {
+  const dialog = page.getByRole('dialog', { name: '阅读设置' });
+  if (!(await dialog.isVisible())) {
+    await panel(page).getByRole('button', { name: '阅读设置', exact: true }).click();
+    await expect(dialog).toBeVisible();
+  }
+  return dialog;
+}
+
+async function closeCodeSettings(page: Page) {
+  const dialog = page.getByRole('dialog', { name: '阅读设置' });
+  if (await dialog.isVisible()) {
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+}
+
 async function zoom(page: Page, name: '放大代码' | '缩小代码' | '重置代码字号', size: number) {
-  await panel(page).getByRole('button', { name, exact: true }).click();
+  const dialog = await openCodeSettings(page);
+  await dialog.getByRole('button', { name, exact: true }).click();
   await expect(editor(page)).toHaveCSS('font-size', `${size}px`);
+  await closeCodeSettings(page);
   await settled(page);
 }
 
@@ -249,7 +255,9 @@ for (const width of [373, 412, 1440]) {
       await zoom(page, '放大代码', size);
       await expectAnchor(page, saved);
     }
-    await expect(panel(page).getByRole('button', { name: '放大代码', exact: true })).toBeDisabled();
+    const maxDialog = await openCodeSettings(page);
+    await expect(maxDialog.getByRole('button', { name: '放大代码', exact: true })).toBeDisabled();
+    await closeCodeSettings(page);
     await expectAnchor(page, saved);
     await expectContained(page, true);
     await zoom(page, '重置代码字号', 14);
@@ -258,7 +266,9 @@ for (const width of [373, 412, 1440]) {
       await zoom(page, '缩小代码', size);
       await expectAnchor(page, saved);
     }
-    await expect(panel(page).getByRole('button', { name: '缩小代码', exact: true })).toBeDisabled();
+    const minDialog = await openCodeSettings(page);
+    await expect(minDialog.getByRole('button', { name: '缩小代码', exact: true })).toBeDisabled();
+    await closeCodeSettings(page);
     await expectAnchor(page, saved);
     await zoom(page, '重置代码字号', 14);
     await page.setViewportSize({
@@ -426,7 +436,9 @@ test('logging out clears source progress without recreating it while readers unm
     .getByRole('dialog', { name: '当前账号' })
     .getByRole('button', { name: '退出登录', exact: true })
     .click();
-  await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: '账号与退出' }).filter({ hasText: '连接' }).first(),
+  ).toBeVisible();
   try {
     expect(await savedKeys()).toEqual([]);
   } finally {

@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { cleanupLibraries } from './library-cleanup';
+import { test, expect, type Page } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 import { readFile } from 'node:fs/promises';
 const origin = 'http://127.0.0.1:4319';
@@ -55,7 +56,7 @@ async function fixture(page: Page, extra: Record<string, Uint8Array> = {}) {
 async function openGraph(page: Page) {
   const entry = page.getByRole('button', { name: '文件知识图谱', exact: true });
   if (!(await entry.isVisible()))
-    await page.getByRole('button', { name: '浏览文件目录', exact: true }).click();
+    await page.getByRole('button', { name: '打开目录', exact: true }).click();
   await entry.click();
   await expect(graph(page)).toBeVisible();
 }
@@ -202,3 +203,5 @@ test('closing the graph cancels its pending read and does not scan the next file
     release();
   }
 });
+
+cleanupLibraries(test);

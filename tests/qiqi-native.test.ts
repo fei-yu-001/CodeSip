@@ -124,7 +124,7 @@ const delta = (content: string) =>
 function fixture(t: TestContext, apiVersion = 20) {
   deviceInfo.sdkApiVersion = apiVersion;
   sessions.length = 0;
-  const page = { main: 'https://codesip.ddyu.online/', frame: 'https://codesip.ddyu.online/' };
+  const page = { main: 'https://codesip-local.invalid/', frame: 'https://codesip-local.invalid/' };
   const bridge: QiqiNativeBridge & { cancelAll(): void } = new native.QiqiBridge({
     getUrl: () => page.main,
     getLastJavascriptProxyCallingFrameUrl: () => page.frame,
@@ -155,13 +155,13 @@ test('Harmony native transport streams split UTF-8 through the existing parser a
   const result = f.run();
   const session = await started();
   session.headers();
-  const bytes = new TextEncoder().encode(delta('你好，七七🌱'));
+  const bytes = new TextEncoder().encode(delta('你好，阅读助手🌱'));
   for (const byte of bytes) session.data(new Uint8Array([byte]));
   // The answer must render before the native request has completed.
   for (let i = 0; i < bytes.length + 10; i++) await Promise.resolve();
-  assert.deepEqual(f.partials, ['你好，七七🌱']);
+  assert.deepEqual(f.partials, ['你好，阅读助手🌱']);
   session.data('data: [DONE]\n\n');
-  assert.equal((await result).text, '你好，七七🌱');
+  assert.equal((await result).text, '你好，阅读助手🌱');
   assert.equal(session.closed, 1);
   assert.deepEqual(session.request!.headers, {
     'content-type': 'application/json',
@@ -226,11 +226,11 @@ test('HTTP rejection, redirects and native exceptions cannot leak an upstream ec
 test('native capability denies imported frames, lookalike origins and unsafe endpoints before networking', (t) => {
   const f = fixture(t);
   for (const frame of [
-    'https://codesip.ddyu.online/api/raw',
-    'https://codesip.ddyu.online.evil.example/',
+    'https://codesip-local.invalid/api/raw',
+    'https://codesip-local.invalid.evil.example/',
     'about:blank',
     'https://other.example/',
-    'http://codesip.ddyu.online/',
+    'http://codesip-local.invalid/',
   ]) {
     f.page.frame = frame;
     assert.equal(f.bridge.version(), 0);

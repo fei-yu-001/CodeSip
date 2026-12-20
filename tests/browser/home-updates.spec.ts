@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { readerControl } from './reader-controls';
@@ -218,9 +218,9 @@ test('background update leaves an open chat and another tab untouched', async ({
   await other.goto('/#notes');
   await expect(other.getByRole('heading', { name: '学习笔记', exact: true })).toBeVisible();
   const otherStart = await other.evaluate(() => performance.timeOrigin);
-  await page.getByRole('button', { name: '打开七七', exact: true }).click();
-  const chat = page.getByRole('dialog', { name: '七七', exact: true });
-  await chat.getByRole('textbox', { name: '给七七的消息' }).fill('尚未发送的合成问题');
+  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  const chat = page.getByRole('dialog', { name: '阅读助手', exact: true });
+  await chat.getByRole('textbox', { name: '给阅读助手的消息' }).fill('尚未发送的合成问题');
   await publish(page);
   await page.evaluate(async () => {
     await (await navigator.serviceWorker.getRegistration())!.update();
@@ -233,7 +233,7 @@ test('background update leaves an open chat and another tab untouched', async ({
   const before = await page.evaluate(() => performance.timeOrigin);
   await page.waitForTimeout(1400);
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(before);
-  await expect(chat.getByRole('textbox', { name: '给七七的消息' })).toHaveValue(
+  await expect(chat.getByRole('textbox', { name: '给阅读助手的消息' })).toHaveValue(
     '尚未发送的合成问题',
   );
   expect(await other.evaluate(() => performance.timeOrigin)).toBe(otherStart);

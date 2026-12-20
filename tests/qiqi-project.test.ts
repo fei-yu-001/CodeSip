@@ -134,3 +134,57 @@ test('cancelling project search stops the next file and model data', async () =>
   await assert.rejects(tools.search('source', 0, abort.signal), { name: 'AbortError' });
   assert.equal(reads, 1);
 });
+test('note-link resolver ignores code examples and returns precise backlinks', async () => {
+  const files: Manifest['files'] = [
+    {
+      path: 'Notes/start.md',
+      hash: 'a'.repeat(64),
+      size: 40,
+      isText: true,
+      mediaType: 'text/markdown',
+    },
+    {
+      path: 'Notes/target.md',
+      hash: 'b'.repeat(64),
+      size: 20,
+      isText: true,
+      mediaType: 'text/markdown',
+    },
+    {
+      path: 'Other/linked.md',
+      hash: 'c'.repeat(64),
+      size: 60,
+      isText: true,
+      mediaType: 'text/markdown',
+    },
+  ];
+  const manifest: Manifest = {
+    library: {
+      ...fixture().manifest.library,
+      kind: 'notes',
+      fileCount: files.length,
+      totalBytes: 120,
+    },
+    files,
+  };
+  const contents: Record<string, string> = {
+    'Notes/start.md': '[[target]]\n`[[inline-code]]`\n```md\n[[fenced-code]]\n```',
+    'Notes/target.md': '# Target',
+    'Other/linked.md': 'See [[Notes/start]] and ![[../Notes/start|embed]].',
+  };
+  const tools = qiqiProjectTools(
+    { ...context, identity: { ...context.identity, path: 'Notes/start.md' } },
+    {
+      manifest: async () => manifest,
+      generation: () => 1,
+      text: async (file) => contents[file.path],
+    },
+  );
+  const links = JSON.parse(await tools.resolveNoteLinks('Notes/start.md', signal()));
+  assert.deepEqual(links.outgoing, [{ link: 'target', path: 'Notes/target.md' }]);
+  assert.deepEqual(
+    links.incoming.map((item: { path: string }) => item.path),
+    ['Other/linked.md'],
+  );
+  await assert.rejects(tools.resolveNoteLinks('../secret.md', signal()), /当前项目|Markdown/);
+});

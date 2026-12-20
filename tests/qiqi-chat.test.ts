@@ -153,11 +153,11 @@ for (const newline of ['\n', '\r\n', '\r']) {
     const source = [
       `: keepalive${newline}${newline}`,
       `data: ${chunk('你好')}${newline}${newline}`,
-      `data: ${chunk('，七七👋')}${newline}${newline}`,
+      `data: ${chunk('，阅读助手👋')}${newline}${newline}`,
       `data: [DONE]${newline}${newline}`,
     ].join('');
-    assert.equal(await run(sse(source), (text) => updates.push(text)), '你好，七七👋');
-    assert.deepEqual(updates, ['你好', '你好，七七👋']);
+    assert.equal(await run(sse(source), (text) => updates.push(text)), '你好，阅读助手👋');
+    assert.deepEqual(updates, ['你好', '你好，阅读助手👋']);
   });
 }
 

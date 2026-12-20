@@ -1,0 +1,402 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createNativeQiqiFetch } from '../web/src/qiqiNative';
+
+// Executes the Android WebView shim against native doubles and wires the result
+// into the real web-side native fetch. Java compilation checks the native side;
+// this suite covers the bridge shape the packaged reader actually calls.
+const source = readFileSync(
+  new URL('../android/app/src/main/assets/bridge/native-bridge.js', import.meta.url),
+  'utf8',
+);
+const ORIGIN = 'https://codesip-local.invalid';
+
+type Listener = (event: Record<string, unknown>) => void;
+
+function createPage(origin = ORIGIN, top: unknown = 'self', reader = false) {
+  const calls: Record<string, unknown> = {};
+  const saved: Record<string, unknown>[] = [];
+  const listeners: Listener[] = [];
+  const nativeStorage = {
+    version: () => 1,
+    read: (name: string) => `value:${name}`,
+    write: (name: string, value: string) => {
+      calls.storageWrite = [name, value];
+      return true;
+    },
+    remove: () => true,
+    list: () => '["a.json"]',
+    listBlobs: () => '["b"]',
+    writeBlob: () => true,
+    readBlob: () => 'empty',
+  };
+  const nativeFiles = {
+    version: () => 1,
+    events: () => true,
+    snapshot: () => '{"error":"","loading":false,"file":{"id":"1","name":"a.md","size":2}}',
+    read: () => 'aGk=',
+    pendingImport: () => (reader ? '' : '{"id":"1","name":"a.md","size":2}'),
+    acknowledgeImport: () => true,
+    openLibrary: () => true,
+    share: () => true,
+    shareText: () => true,
+    shareStatus: () => 'shown',
+    saveText: (name: string, data: string) => {
+      calls.saved = [name, data];
+      return true;
+    },
+    close: () => false,
+  };
+  const requests: Record<string, unknown>[] = [];
+  let nextStart = 'ok';
+  const nativeQiqi = {
+    version: () => 1,
+    start: (raw: string) => {
+      requests.push(JSON.parse(raw));
+      return nextStart;
+    },
+    cancel: (id: string) => {
+      calls.cancelled = id;
+    },
+  };
+  const lanRequests: Record<string, unknown>[] = [];
+  let nextLanResult = 'ok';
+  const nativeLan = {
+    version: () => 1,
+    pair: (raw: string) => {
+      calls.paired = JSON.parse(raw);
+      return true;
+    },
+    unpair: () => {
+      calls.unpaired = true;
+    },
+    cancelAll: () => {
+      calls.lanCancelled = true;
+    },
+    request: (raw: string) => {
+      lanRequests.push(JSON.parse(raw));
+      return nextLanResult;
+    },
+  };
+  const document = {
+    addEventListener: (type: string, listener: Listener) => {
+      if (type === 'click') listeners.push(listener);
+    },
+  };
+  const window: Record<string, unknown> = reader
+    ? { CodeSipNativeFiles: nativeFiles }
+    : {
+        CodeSipNativeStorage: nativeStorage,
+        CodeSipNativeFiles: nativeFiles,
+        CodeSipNativeQiqi: nativeQiqi,
+        CodeSipNativeLan: nativeLan,
+      };
+  window.top = top === 'self' ? window : top;
+  const run = new Function('window', 'location', 'document', source);
+  run(window, { origin }, document);
+  return {
+    window: window as unknown as Record<string, any>,
+    calls,
+    requests,
+    lanRequests,
+    listeners,
+    rejectNextStart: (value: string) => {
+      nextStart = value;
+    },
+    rejectNextLan: (value: string) => {
+      nextLanResult = value;
+    },
+  };
+}
+
+test('android shim exposes bridges only to the packaged top-level page', () => {
+  const packaged = createPage();
+  assert.equal(packaged.window.CodeSipStorage.version(), 1);
+  assert.equal(packaged.window.CodeSipFiles.version(), 1);
+  assert.equal(packaged.window.CodeSipQiqi.version(), 1);
+  assert.equal(packaged.window.CodeSipLan.version(), 1);
+  const foreign = createPage('https://example.com');
+  assert.equal(foreign.window.CodeSipStorage, undefined);
+  assert.equal(foreign.window.CodeSipQiqi, undefined);
+  assert.equal(foreign.window.CodeSipLan, undefined);
+  const frame = createPage(ORIGIN, {});
+  assert.equal(frame.window.CodeSipFiles, undefined);
+  assert.equal(frame.window.CodeSipQiqi, undefined);
+});
+
+test('android reader page only receives the files bridge', () => {
+  const reader = createPage(ORIGIN, 'self', true);
+  assert.equal(reader.window.CodeSipFiles.version(), 1);
+  assert.equal(reader.window.CodeSipStorage, undefined);
+  assert.equal(reader.window.CodeSipQiqi, undefined);
+  assert.equal(reader.window.CodeSipLan, undefined);
+  assert.equal(JSON.parse(reader.window.CodeSipFiles.snapshot()).file.name, 'a.md');
+  assert.equal(reader.window.CodeSipFiles.pendingImport(), '');
+});
+
+test('android storage and files shims keep the web bridge contract', () => {
+  const { window, calls } = createPage();
+  assert.equal(window.CodeSipStorage.read('x.json'), 'value:x.json');
+  assert.equal(window.CodeSipStorage.write('x.json', 'v'), true);
+  assert.deepEqual(calls.storageWrite, ['x.json', 'v']);
+  assert.equal(window.CodeSipStorage.list(), '["a.json"]');
+  assert.equal(window.CodeSipStorage.listBlobs('a'.repeat(64)), '["b"]');
+  assert.equal(window.CodeSipFiles.pendingImport(), '{"id":"1","name":"a.md","size":2}');
+  assert.equal(window.CodeSipFiles.read('1', 0), 'aGk=');
+  assert.equal(window.CodeSipFiles.events(), true);
+  assert.equal(window.CodeSipFiles.shareStatus(), 'shown');
+  assert.equal(window.CodeSipFiles.saveText('config.json', 'e30='), true);
+  assert.deepEqual(calls.saved, ['config.json', 'e30=']);
+});
+
+test('android qiqi shim streams native events into the web native fetch', async () => {
+  const { window, requests, calls } = createPage();
+  const fetchNative = createNativeQiqiFetch(window.CodeSipQiqi);
+  const pending = fetchNative('https://api.example/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: 'Bearer key', 'content-type': 'application/json' },
+    body: '{"stream":true}',
+    credentials: 'omit',
+    redirect: 'error',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(requests.length, 1);
+  const id = requests[0].id as string;
+  assert.equal(requests[0].endpoint, 'https://api.example/v1/chat/completions');
+  assert.equal(requests[0].authorization, 'Bearer key');
+  assert.equal(requests[0].body, '{"stream":true}');
+  window.__codesipQiqiEvent(
+    JSON.stringify({ id, type: 'headers', status: 200, contentType: 'text/event-stream' }),
+  );
+  window.__codesipQiqiEvent(JSON.stringify({ id, type: 'data', data: 'aGk=' }));
+  window.__codesipQiqiEvent(JSON.stringify({ id, type: 'end' }));
+  const response = await pending;
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), 'hi');
+  window.__codesipQiqiEvent(JSON.stringify({ id, type: 'data', data: 'eA==' }));
+  assert.equal(window.CodeSipQiqi.cancel('other'), undefined);
+  assert.equal(calls.cancelled, 'other');
+});
+
+test('android qiqi shim releases rejected and cancelled requests', async () => {
+  const { window, rejectNextStart } = createPage();
+  rejectNextStart('busy');
+  assert.equal(window.CodeSipQiqi.start('{"id":"busy-1"}', () => {}), 'busy');
+  assert.equal(window.CodeSipQiqi.start('not json', () => {}), 'unavailable');
+  assert.equal(window.CodeSipQiqi.start('{"id":"x"}', 'not a function'), 'invalid');
+  const received: string[] = [];
+  assert.equal(
+    window.CodeSipQiqi.start('{"id":"abc"}', (raw: string) => received.push(raw)),
+    'busy',
+  );
+  window.__codesipQiqiEvent(JSON.stringify({ id: 'abc', type: 'data', data: 'eA==' }));
+  assert.equal(received.length, 0);
+  rejectNextStart('ok');
+  assert.equal(
+    window.CodeSipQiqi.start('{"id":"abc"}', (raw: string) => received.push(raw)),
+    'ok',
+  );
+  window.CodeSipQiqi.cancel('abc');
+  window.__codesipQiqiEvent(JSON.stringify({ id: 'abc', type: 'end' }));
+  assert.equal(received.length, 0);
+});
+
+test('android lan shim pairs, streams events and clears on unpair', () => {
+  const { window, calls, lanRequests } = createPage();
+  assert.equal(
+    window.CodeSipLan.pair('{"host":"192.168.1.20","port":4319,"token":"csl_abcdefghijklmnop","pairingId":"p1"}'),
+    true,
+  );
+  assert.equal((calls.paired as Record<string, unknown>).host, '192.168.1.20');
+  const received: string[] = [];
+  assert.equal(
+    window.CodeSipLan.request(
+      JSON.stringify({ id: 'lan-1', method: 'GET', path: '/status', body: '' }),
+      (raw: string) => received.push(raw),
+    ),
+    'ok',
+  );
+  assert.equal(lanRequests.length, 1);
+  assert.equal(lanRequests[0].path, '/status');
+  window.__codesipLanEvent(JSON.stringify({ id: 'lan-1', type: 'headers', status: 200 }));
+  window.__codesipLanEvent(JSON.stringify({ id: 'lan-1', type: 'data', data: 'aGk=' }));
+  window.__codesipLanEvent(JSON.stringify({ id: 'lan-1', type: 'end' }));
+  assert.deepEqual(received.map((raw) => JSON.parse(raw).type), ['headers', 'data', 'end']);
+  window.__codesipLanEvent(JSON.stringify({ id: 'lan-1', type: 'data', data: 'eA==' }));
+  assert.equal(received.length, 3);
+  window.CodeSipLan.unpair();
+  assert.equal(calls.unpaired, true);
+  window.CodeSipLan.cancelAll();
+  assert.equal(calls.lanCancelled, true);
+});
+
+test('android lan shim rejects native failures without keeping callbacks', () => {
+  const { window, rejectNextLan } = createPage();
+  rejectNextLan('unpaired');
+  const received: string[] = [];
+  assert.equal(
+    window.CodeSipLan.request(
+      JSON.stringify({ id: 'lan-2', method: 'GET', path: '/manifest', body: '' }),
+      (raw: string) => received.push(raw),
+    ),
+    'unpaired',
+  );
+  window.__codesipLanEvent(JSON.stringify({ id: 'lan-2', type: 'error', code: 'timeout' }));
+  assert.equal(received.length, 0);
+  assert.equal(window.CodeSipLan.request('not json', () => {}), 'unavailable');
+});
+
+test('android shim routes blob download anchors to the native save picker', async () => {
+  const { window, calls, listeners } = createPage();
+  assert.equal(listeners.length, 1);
+  const blobBytes = new TextEncoder().encode('{"name":"七七"}');
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = (async () => ({
+    arrayBuffer: async () => blobBytes.buffer,
+  })) as unknown as typeof fetch;
+  try {
+    let prevented = false;
+    let stopped = false;
+    listeners[0]({
+      target: {
+        closest: () => ({
+          getAttribute: (name: string) =>
+            name === 'href' ? 'blob:https://codesip-local.invalid/abc' : 'codesip-assistant.json',
+        }),
+      },
+      preventDefault: () => {
+        prevented = true;
+      },
+      stopPropagation: () => {
+        stopped = true;
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(prevented, true);
+    assert.equal(stopped, true);
+    const saved = calls.saved as [string, string];
+    assert.equal(saved[0], 'codesip-assistant.json');
+    assert.equal(Buffer.from(saved[1], 'base64').toString('utf8'), '{"name":"七七"}');
+    // Non-blob anchors and non-download targets are left to the browser.
+    let otherPrevented = false;
+    listeners[0]({
+      target: { closest: () => null },
+      preventDefault: () => {
+        otherPrevented = true;
+      },
+      stopPropagation: () => {},
+    });
+    listeners[0]({
+      target: {
+        closest: () => ({
+          getAttribute: (name: string) => (name === 'href' ? 'https://example.com/a' : 'a.json'),
+        }),
+      },
+      preventDefault: () => {
+        otherPrevented = true;
+      },
+      stopPropagation: () => {},
+    });
+    assert.equal(otherPrevented, false);
+    assert.equal(window.CodeSipFiles.version(), 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('android shim installs AbortSignal polyfills when missing on the packaged origin', async () => {
+  const anyDescriptor = Object.getOwnPropertyDescriptor(AbortSignal, 'any');
+  const timeoutDescriptor = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout');
+  try {
+    Object.defineProperty(AbortSignal, 'any', { value: undefined, configurable: true });
+    Object.defineProperty(AbortSignal, 'timeout', { value: undefined, configurable: true });
+    createPage(ORIGIN);
+    assert.equal(typeof AbortSignal.any, 'function');
+    assert.equal(typeof AbortSignal.timeout, 'function');
+
+    const alreadyAborted = new AbortController();
+    const preReason = new Error('already-aborted');
+    alreadyAborted.abort(preReason);
+    const live = new AbortController();
+    const combinedImmediate = AbortSignal.any([live.signal, alreadyAborted.signal]);
+    assert.equal(combinedImmediate.aborted, true);
+    assert.equal(combinedImmediate.reason, preReason);
+
+    const first = new AbortController();
+    const second = new AbortController();
+    const combinedLater = AbortSignal.any([first.signal, second.signal]);
+    assert.equal(combinedLater.aborted, false);
+    const laterReason = new Error('later-abort');
+    second.abort(laterReason);
+    assert.equal(combinedLater.aborted, true);
+    assert.equal(combinedLater.reason, laterReason);
+
+    const timed = AbortSignal.timeout(10);
+    assert.equal(timed.aborted, false);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(timed.aborted, true);
+    assert.equal((timed.reason as { name?: string })?.name, 'TimeoutError');
+  } finally {
+    if (anyDescriptor) Object.defineProperty(AbortSignal, 'any', anyDescriptor);
+    else delete (AbortSignal as unknown as Record<string, unknown>).any;
+    if (timeoutDescriptor) Object.defineProperty(AbortSignal, 'timeout', timeoutDescriptor);
+    else delete (AbortSignal as unknown as Record<string, unknown>).timeout;
+  }
+});
+
+test('android shim syncs document data-theme to native system bars on trusted origin only', () => {
+  const previousObserver = globalThis.MutationObserver;
+  let observerCallback: (() => void) | undefined;
+  let observedOptions: MutationObserverInit | undefined;
+  globalThis.MutationObserver = class {
+    constructor(callback: () => void) {
+      observerCallback = callback;
+    }
+    observe(_target: Node, options?: MutationObserverInit) {
+      observedOptions = options;
+    }
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  } as unknown as typeof MutationObserver;
+  try {
+    let currentTheme: string | null = 'warm-slate';
+    const calls: string[] = [];
+    const doc = {
+      documentElement: {
+        getAttribute: (name: string) => (name === 'data-theme' ? currentTheme : null),
+      },
+      addEventListener: () => {},
+    };
+    const nativeUi = { setTheme: (theme: string) => calls.push(theme) };
+    const trusted: Record<string, unknown> = { CodeSipNativeUi: nativeUi };
+    trusted.top = trusted;
+    new Function('window', 'location', 'document', source)(trusted, { origin: ORIGIN }, doc);
+    assert.deepEqual(calls, ['warm-slate']);
+    assert.deepEqual(observedOptions?.attributeFilter, ['data-theme']);
+
+    currentTheme = 'sepia-parchment';
+    observerCallback?.();
+    assert.deepEqual(calls, ['warm-slate', 'sepia-parchment']);
+
+    currentTheme = null;
+    observerCallback?.();
+    assert.deepEqual(calls, ['warm-slate', 'sepia-parchment', 'paper-light']);
+
+    const foreignCalls: string[] = [];
+    const foreign: Record<string, unknown> = {
+      CodeSipNativeUi: { setTheme: (theme: string) => foreignCalls.push(theme) },
+    };
+    foreign.top = foreign;
+    new Function('window', 'location', 'document', source)(
+      foreign,
+      { origin: 'https://example.com' },
+      doc,
+    );
+    assert.deepEqual(foreignCalls, []);
+  } finally {
+    globalThis.MutationObserver = previousObserver;
+  }
+});

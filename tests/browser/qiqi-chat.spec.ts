@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 import { readerControl, closeReaderTools } from './reader-controls';
 
@@ -8,10 +8,10 @@ const secret = 'synthetic-qiqi-key';
 const code =
   'export const answer = 42;\nexport const next = answer + 1;\n' +
   Array.from({ length: 80 }, (_, index) => `// readable row ${index}`).join('\n');
-const note = '# 七七阅读样例\n\n这一段说明输入和输出。\n\n' + '后续阅读内容。\n\n'.repeat(80);
+const note = '# 阅读助手阅读样例\n\n这一段说明输入和输出。\n\n' + '后续阅读内容。\n\n'.repeat(80);
 let libraryId = '';
 const panel = (page: Page) => page.locator('.reader-panel:not([hidden])');
-const chat = (page: Page) => page.getByRole('dialog', { name: '七七', exact: true });
+const chat = (page: Page) => page.getByRole('dialog', { name: '阅读助手', exact: true });
 const sse = (content: string) =>
   `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`;
 const headers = {
@@ -55,19 +55,19 @@ test.afterEach(async ({ page }) => {
 });
 async function configure(page: Page, remember = false) {
   const dialog = chat(page);
-  await dialog.getByRole('button', { name: '七七 API 设置' }).click();
+  await dialog.getByRole('button', { name: '阅读助手 API 设置' }).click();
   await dialog
     .getByRole('textbox', { name: 'API 地址', exact: true })
     .fill('https://qiqi-api.example/v1');
-  await dialog.getByRole('textbox', { name: '模型', exact: true }).fill('synthetic-model');
+  await dialog.getByRole('combobox', { name: '模型', exact: true }).fill('synthetic-model');
   await dialog.getByLabel('API Key', { exact: true }).fill(secret);
   await dialog.getByRole('checkbox', { name: '在此设备记住密钥' }).setChecked(remember);
   await dialog.getByRole('button', { name: '保存 API 设置' }).click();
 }
 async function reopenChat(page: Page) {
-  const launcher = page.getByRole('button', { name: '打开七七' });
+  const launcher = page.getByRole('button', { name: '打开阅读助手' });
   if (await launcher.isVisible()) await launcher.click();
-  else await panel(page).getByRole('button', { name: '选段问七七' }).click();
+  else await panel(page).getByRole('button', { name: '选段问阅读助手' }).click();
 }
 async function selectText(page: Page, selector: string) {
   await panel(page)
@@ -129,11 +129,11 @@ for (const width of [373, 412, 1440]) {
     const selected = await page.evaluate(() => window.getSelection()?.toString());
     expect(selected).toContain('answer');
     const scroll = await reader.locator('.cm-scroller').evaluate((element) => element.scrollTop);
-    await reader.getByRole('button', { name: '选段问七七' }).click();
+    await reader.getByRole('button', { name: '选段问阅读助手' }).click();
     await expect(chat(page).locator('.qiqi-pending-context')).toContainText('code.ts · L1');
     await configure(page);
     expect(requests).toHaveLength(0);
-    await chat(page).getByRole('button', { name: '解释这段内容', exact: true }).click();
+    await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('解释这段内容');
     await chat(page).getByRole('button', { name: '发送', exact: true }).click();
     await expect(chat(page).locator('.qiqi-answer').first()).toContainText('定义了一个常量');
     expect(requests).toHaveLength(1);
@@ -142,7 +142,7 @@ for (const width of [373, 412, 1440]) {
     expect(prompt).not.toContain('export const next');
     expect(JSON.stringify(requests)).not.toContain('NEVER_SEND');
     expect(JSON.stringify(requests)).not.toContain(secret);
-    await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('如果改成 let 呢？');
+    await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('如果改成 let 呢？');
     await chat(page).getByRole('button', { name: '发送', exact: true }).click();
     await expect(chat(page).locator('.qiqi-answer')).toHaveCount(2);
     await expect(chat(page).locator('.qiqi-answer').last()).toContainText('定义了一个常量');
@@ -153,7 +153,7 @@ for (const width of [373, 412, 1440]) {
       'user',
     ]);
     await chat(page).getByRole('button', { name: '另存为批注', exact: true }).last().click();
-    await chat(page).getByRole('textbox', { name: '七七批注草稿' }).fill('我确认保存的阅读理解');
+    await chat(page).getByRole('textbox', { name: '阅读助手批注草稿' }).fill('我确认保存的阅读理解');
     await chat(page).getByRole('button', { name: '确认保存批注' }).click();
     await expect(chat(page).getByRole('status')).toContainText('已另存为本机批注，等待同步');
     const bounds = await geometry(page);
@@ -163,12 +163,12 @@ for (const width of [373, 412, 1440]) {
     expect(bounds.scrollWidth).toBeLessThanOrEqual(bounds.width + 1);
     expect(bounds.pageWidth).toBeLessThanOrEqual(width);
     await page.screenshot({ path: `.local/screenshots/qiqi-${width}.png` });
-    await chat(page).getByRole('button', { name: '关闭七七' }).click();
+    await chat(page).getByRole('button', { name: '关闭阅读助手' }).click();
     await expect(chat(page)).toHaveCount(0);
     expect(await reader.locator('.cm-scroller').evaluate((element) => element.scrollTop)).toBe(
       scroll,
     );
-    await expect(reader.locator('.reader-annotations')).toContainText('我确认保存的阅读理解');
+    await expect(reader).toContainText('我确认保存的阅读理解');
     await page.screenshot({ path: `.local/screenshots/qiqi-reader-${width}.png` });
     const beforeSync = await page.request.get(
       `/api/libraries/${libraryId}/annotations?path=code.ts`,
@@ -204,9 +204,9 @@ for (const width of [373, 412, 1440]) {
     await page.reload();
     await reopenChat(page);
     await expect(chat(page).locator('.qiqi-answer')).toHaveCount(2);
-    await chat(page).getByRole('button', { name: '七七 API 设置' }).click();
+    await chat(page).getByRole('button', { name: '阅读助手 API 设置' }).click();
     await expect(chat(page).getByLabel('API Key', { exact: true })).toHaveValue('');
-    await expect(chat(page).getByRole('textbox', { name: '模型', exact: true })).toHaveValue(
+    await expect(chat(page).getByRole('combobox', { name: '模型', exact: true })).toHaveValue(
       'synthetic-model',
     );
   });
@@ -239,11 +239,15 @@ test('annotation draft and selected markdown survive opening chat; a reply never
   await annotation.getByRole('textbox', { name: '批注内容' }).fill('我的原始理解');
   await annotation.getByRole('button', { name: '保存批注', exact: true }).click();
   await panel(page).locator('.annotation-pill').click();
+  await page
+    .getByRole('dialog', { name: '编辑批注' })
+    .getByRole('button', { name: '编辑', exact: true })
+    .click();
   const editing = page.getByRole('dialog', { name: '编辑批注', exact: true });
   await editing.getByRole('textbox', { name: '批注内容' }).fill('尚未保存的改写草稿');
-  await editing.getByRole('button', { name: '问七七', exact: true }).click();
+  await editing.getByRole('button', { name: '问阅读助手', exact: true }).click();
   await configure(page);
-  await chat(page).getByRole('button', { name: '检查我的理解', exact: true }).click();
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('检查我的理解');
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect(chat(page).locator('.qiqi-answer')).toContainText('输入经过处理');
   expect(payload.messages.at(-1).content).toContain('这一段说明输入和输出。');
@@ -251,20 +255,24 @@ test('annotation draft and selected markdown survive opening chat; a reply never
   expect(payload.messages.at(-1).content).not.toContain('后续阅读内容');
   await chat(page).getByRole('button', { name: '另存为批注', exact: true }).click();
   await chat(page).getByRole('button', { name: '确认保存批注' }).click();
-  await chat(page).getByRole('button', { name: '关闭七七' }).click();
+  await chat(page).getByRole('button', { name: '关闭阅读助手' }).click();
   await expect(editing.getByRole('textbox', { name: '批注内容' })).toHaveValue(
     '尚未保存的改写草稿',
   );
   await editing.getByRole('button', { name: '关闭批注' }).click();
+  await expect(editing.getByRole('alert')).toContainText('批注尚未保存');
+  await editing.getByRole('button', { name: '放弃修改', exact: true }).click();
+  await expect(editing).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   await expect(panel(page).locator('.annotation-pill')).toHaveCount(2);
-  await expect(panel(page).locator('.reader-annotations')).toContainText('我的原始理解');
-  await expect(panel(page).locator('.reader-annotations')).toContainText('输入经过处理');
+  await expect(panel(page)).toContainText('我的原始理解');
+  await expect(panel(page)).toContainText('输入经过处理');
   expect(
     await (await page.request.get(`/api/libraries/${libraryId}/file?path=note.md`)).text(),
   ).toBe(note);
   // Opening a direct selection does not require creating or saving an annotation.
   await selectText(page, '.markdown-content p');
-  await panel(page).getByRole('button', { name: '选段问七七' }).click();
+  await panel(page).getByRole('button', { name: '选段问阅读助手' }).click();
   await expect(chat(page).locator('.qiqi-pending-context')).toContainText('note.md');
   await page.goBack();
   await expect(chat(page)).toHaveCount(0);
@@ -301,9 +309,9 @@ test('API errors are retryable and clearing private data aborts chat and removes
     );
   });
   await page.goto('/#notes');
-  await page.getByRole('button', { name: '打开七七' }).click();
+  await page.getByRole('button', { name: '打开阅读助手' }).click();
   await configure(page, true);
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('你好七七');
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('你好阅读助手');
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect(chat(page).getByRole('alert')).toContainText('检查密钥');
   await expect(chat(page)).not.toContainText(secret);
@@ -322,10 +330,12 @@ test('API errors are retryable and clearing private data aborts chat and removes
       ),
     )
     .toBe(true);
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('退出时仍在等待的问题');
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('退出时仍在等待的问题');
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect.poll(() => attempts).toBe(3);
-  await chat(page).getByRole('button', { name: '关闭七七' }).click();
+  const closeChat = chat(page).getByRole('button', { name: '关闭阅读助手' });
+  if (await closeChat.isVisible()) await closeChat.click();
+  else await page.locator('.mobile-nav').getByRole('button', { name: '学习笔记', exact: true }).click();
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   await page.request.delete(`/api/libraries/${libraryId}`, { headers: { origin } });
   libraryId = '';
@@ -334,7 +344,9 @@ test('API errors are retryable and clearing private data aborts chat and removes
     .getByRole('dialog', { name: '当前账号' })
     .getByRole('button', { name: '退出登录', exact: true })
     .click();
-  await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: '账号与退出' }).filter({ hasText: '连接' }).first(),
+  ).toBeVisible();
   release();
   await expect.poll(() => released).toBe(true);
   await expect(page.locator('body')).not.toContainText('退出后的迟到回答');
@@ -369,9 +381,9 @@ test('stopping a pending request keeps the question and allows a fresh retry', a
     released = true;
   });
   await page.goto('/#notes');
-  await page.getByRole('button', { name: '打开七七' }).click();
+  await page.getByRole('button', { name: '打开阅读助手' }).click();
   await configure(page);
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('需要一点时间的问题');
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('需要一点时间的问题');
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect.poll(() => attempts).toBe(1);
   await chat(page).getByRole('button', { name: '停止生成' }).click();
@@ -398,13 +410,13 @@ test('a failed annotation write keeps the edited reply and can be retried withou
     }),
   );
   await page.goto(`/#notes/${libraryId}?file=code.ts`);
-  await panel(page).getByRole('button', { name: '选段问七七' }).click();
+  await panel(page).getByRole('button', { name: '选段问阅读助手' }).click();
   await configure(page);
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('解释当前行');
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('解释当前行');
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect(chat(page).locator('.qiqi-answer')).toContainText('建议保存的说明');
   await chat(page).getByRole('button', { name: '另存为批注', exact: true }).click();
-  await chat(page).getByRole('textbox', { name: '七七批注草稿' }).fill('我编辑后确认的草稿');
+  await chat(page).getByRole('textbox', { name: '阅读助手批注草稿' }).fill('我编辑后确认的草稿');
   await page.evaluate(() => {
     const original = Storage.prototype.setItem;
     (window as any).qiqiStorageFull = true;
@@ -415,7 +427,7 @@ test('a failed annotation write keeps the edited reply and can be retried withou
     };
   });
   await chat(page).getByRole('button', { name: '确认保存批注' }).click();
-  await expect(chat(page).getByRole('textbox', { name: '七七批注草稿' })).toHaveValue(
+  await expect(chat(page).getByRole('textbox', { name: '阅读助手批注草稿' })).toHaveValue(
     '我编辑后确认的草稿',
   );
   await expect(page.locator('.toast')).toContainText('批注未能保存');
@@ -425,7 +437,7 @@ test('a failed annotation write keeps the edited reply and can be retried withou
   });
   await chat(page).getByRole('button', { name: '确认保存批注' }).click();
   await expect(chat(page).getByRole('status')).toContainText('已另存为本机批注');
-  await chat(page).getByRole('button', { name: '关闭七七' }).click();
+  await chat(page).getByRole('button', { name: '关闭阅读助手' }).click();
   await expect(panel(page).locator('.annotation-pill')).toHaveCount(1);
   await expect(panel(page).locator('.annotation-pill')).toContainText('我编辑后确认的草稿');
 });
@@ -441,30 +453,31 @@ test('switching conversations cancels deletion intended for the previous convers
     }),
   );
   await page.goto('/#notes');
-  await page.getByRole('button', { name: '打开七七' }).click();
+  await page.getByRole('button', { name: '打开阅读助手' }).click();
   await configure(page);
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('保留第一段对话');
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('保留第一段对话');
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect(chat(page).locator('.qiqi-answer')).toContainText('已收到问题');
-  await chat(page).getByRole('button', { name: '新建七七对话' }).click();
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('删除第二段对话');
+  await chat(page).getByRole('button', { name: '新建阅读助手对话' }).click();
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('删除第二段对话');
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect(chat(page).locator('.qiqi-answer')).toContainText('已收到问题');
-  await chat(page).getByRole('button', { name: '删除当前七七对话' }).click();
+  await chat(page).getByRole('button', { name: '历史对话', exact: true }).click();
+  await chat(page).getByRole('button', { name: '删除当前阅读助手对话' }).click();
   await expect(chat(page).getByRole('button', { name: '确认删除对话' })).toBeVisible();
   await chat(page)
-    .getByRole('combobox', { name: '七七对话记录' })
+    .getByRole('combobox', { name: '阅读助手对话记录' })
     .selectOption({ label: '保留第一段对话' });
   await expect(chat(page).getByRole('button', { name: '确认删除对话' })).toHaveCount(0);
   await expect(chat(page).locator('.qiqi-user')).toHaveText('你保留第一段对话');
   await chat(page)
-    .getByRole('combobox', { name: '七七对话记录' })
+    .getByRole('combobox', { name: '阅读助手对话记录' })
     .selectOption({ label: '删除第二段对话' });
-  await chat(page).getByRole('button', { name: '删除当前七七对话' }).click();
+  await chat(page).getByRole('button', { name: '删除当前阅读助手对话' }).click();
   await chat(page).getByRole('button', { name: '确认删除对话' }).click();
   await expect(chat(page).locator('.qiqi-user')).toHaveText('你保留第一段对话');
   await expect(
-    chat(page).getByRole('combobox', { name: '七七对话记录' }).locator('option'),
+    chat(page).getByRole('combobox', { name: '阅读助手对话记录' }).locator('option'),
   ).toHaveCount(1);
 });
 
@@ -490,9 +503,9 @@ test('long formatted replies stay inside the panel without executing HTML or fet
     route.fulfill({ contentType: 'text/event-stream', headers, body: sse(answer) }),
   );
   await page.goto('/#notes');
-  await page.getByRole('button', { name: '打开七七' }).click();
+  await page.getByRole('button', { name: '打开阅读助手' }).click();
   await configure(page);
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('演示格式');
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('演示格式');
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect(chat(page).locator('.qiqi-answer')).toContainText('[图片：图片说明]');
   await expect(

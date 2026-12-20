@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 import { strToU8, zipSync } from 'fflate';
 const origin = 'http://127.0.0.1:4319';
 let libraryId = '';
@@ -44,7 +44,7 @@ test.afterEach(async ({ page }) => {
   if (libraryId) await page.request.delete(`/api/libraries/${libraryId}`, { headers: { origin } });
 });
 
-test('directory is visible on desktop and thumb-accessible on mobile without narrowing code', async ({
+test('the directory stays outside the source text and opens from the mobile toolbar', async ({
   page,
 }, info) => {
   if (info.project.name === 'mobile') await page.setViewportSize({ width: 373, height: 755 });
@@ -56,20 +56,31 @@ test('directory is visible on desktop and thumb-accessible on mobile without nar
   expect(reader).not.toBeNull();
   if (info.project.name === 'mobile') {
     expect(reader!.width).toBeGreaterThanOrEqual(370);
-    expect(reader!.height).toBeGreaterThanOrEqual(660);
-    await expect(page.getByRole('button', { name: '打开目录', exact: true })).toContainText('目录');
-    const quick = page.getByRole('button', { name: '浏览文件目录', exact: true });
-    expect((await quick.boundingBox())!.y).toBeGreaterThan(600);
-    await quick.click();
+    expect(reader!.height).toBeGreaterThanOrEqual(640);
+    const directory = page.getByRole('button', { name: '打开目录', exact: true });
+    await expect(directory).toContainText('目录');
+    const bounds = (await directory.boundingBox())!;
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(reader!.y);
+    await expect(page.locator('.reader-directory-shortcut')).toHaveCount(0);
+    await directory.click();
     await expect(page.locator('.file-panel')).toBeVisible();
+    await page.getByLabel('筛选文件').fill('no matching file');
+    await expect(page.locator('.tree-file.active')).toHaveCount(0);
+    await page.getByRole('button', { name: '定位当前文件' }).click();
+    await expect(page.locator('.tree-file[aria-current="page"]')).toBeFocused();
+    await expect(page.locator('.tree-file.active')).toBeInViewport();
+    await page.locator('.tree summary').first().click();
+    await expect(page.locator('.tree-file.active')).toHaveCount(0);
+    await page.getByRole('button', { name: '定位当前文件' }).click();
+    await expect(page.locator('.tree-file.active')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.locator('.file-panel')).toBeHidden();
     await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
-    await quick.click();
+    await directory.click();
   } else {
     expect(reader!.width).toBeGreaterThan(1180);
     await expect(page.locator('.file-panel')).toBeVisible();
-    await expect(page.getByRole('button', { name: '切换明暗主题', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '系统设置', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
   }
   await page.locator('.tree-file').filter({ hasText: 'other.ts' }).click();
@@ -80,7 +91,7 @@ test('directory is visible on desktop and thumb-accessible on mobile without nar
   );
   if (info.project.name === 'mobile') {
     await page.getByRole('button', { name: '专注阅读', exact: true }).click();
-    await expect(page.getByRole('button', { name: '浏览文件目录', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '打开目录', exact: true })).toBeHidden();
     await expect(page.getByRole('button', { name: '退出专注阅读', exact: true })).toBeVisible();
   }
 });
@@ -101,6 +112,7 @@ test('wide Markdown uses available space and remembers the reading preference', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     page.viewportSize()!.width,
   );
+  await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   await page.reload();
   await expect(page.locator('article.reading-wide')).toBeVisible();
 });

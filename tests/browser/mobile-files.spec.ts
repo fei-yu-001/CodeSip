@@ -1,17 +1,25 @@
 import { readerControl } from './reader-controls';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 const origin = 'http://127.0.0.1:4319';
 async function login(page: Page) {
+  await page.goto('/');
   const setup = (await (await page.request.get('/api/status')).json()).needsSetup;
-  const response = await page.request.post(setup ? '/api/auth/setup' : '/api/auth/login', {
-    headers: { origin },
-    data: {
-      username: 'browser',
-      password: 'browser-test-password',
-      ...(setup ? { setupToken: 'browser-test-setup-key' } : {}),
-    },
-  });
-  expect(response.ok()).toBeTruthy();
+  await page.getByRole('button', { name: '账号与退出', exact: true }).click();
+  await page.getByRole('dialog', { name: '当前账号', exact: true })
+    .getByRole('button', { name: '连接同步服务器', exact: true })
+    .click();
+  await page.getByRole('button', { name: '检查服务器地址', exact: true }).click();
+  if (setup) {
+    await page.getByLabel('账号', { exact: true }).fill('browser');
+    await page.getByLabel('密码', { exact: true }).fill('browser-test-password');
+    await page.locator('input[name="setupToken"]').fill('browser-test-setup-key');
+    await page.getByRole('button', { name: '创建账号', exact: true }).click();
+  } else {
+    await page.getByLabel('账号', { exact: true }).fill('browser');
+    await page.getByLabel('密码', { exact: true }).fill('browser-test-password');
+    await page.getByRole('button', { name: '登录并同步', exact: true }).click();
+  }
+  await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
 }
 for (const width of [373, 412, 1440]) {
   test(`local files remain private, sanitized and readable offline at ${width}`, async ({
@@ -62,6 +70,38 @@ for (const width of [373, 412, 1440]) {
     await context.setOffline(false);
   });
 }
+test('phone Markdown confines wide content to its own block at large text sizes', async ({ page }, info) => {
+  test.skip(info.project.name !== 'mobile');
+  await page.goto('/local-reader.html');
+  const long = 'CodeSipMarkdown'.repeat(12);
+  const markdown = [
+    '# 关于 Markdown 的一份读书笔记',
+    '> 引用与 **强调**，以及行内代码 `' + long + '`。',
+    'https://example.invalid/' + long,
+    '| 章节 | 标题 | 进度 | 备注 | 链接 |\n|---|---|---|---|---|\n| 1 | 示例 | 已读 | 需要复习 | ' + long + ' |',
+    '```ts\nconst label = "' + long + '";\n```',
+    '$$\n' + 'x_1+'.repeat(20) + 'x_2\n$$',
+    '最后一段。',
+  ].join('\n\n');
+  await page.getByLabel('选择本地文件').setInputFiles({
+    name: '移动端排版.md', mimeType: 'text/markdown', buffer: Buffer.from(markdown),
+  });
+  const content = page.locator('.local-content');
+  await expect(content.locator('table')).toBeVisible();
+  await expect(content.locator('.katex-display')).toBeVisible();
+  await expect(content.locator('pre')).toContainText(long);
+  for (const width of [320, 373, 412]) {
+    await page.setViewportSize({ width, height: 710 });
+    await page.getByRole('button', { name: '增大字号' }).click();
+    await expect.poll(() => content.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    const last = content.getByText('最后一段。');
+    await content.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    const area = (await content.boundingBox())!;
+    const paragraph = (await last.boundingBox())!;
+    expect(paragraph.y).toBeGreaterThanOrEqual(area.y);
+    expect(paragraph.y + paragraph.height).toBeLessThanOrEqual(area.y + area.height + 1);
+  }
+});
 test('invalid local files do not leave a previous file enabled for sharing', async ({ page }) => {
   await page.goto('/local-reader.html');
   const input = page.getByLabel('选择本地文件', { exact: true });
@@ -197,7 +237,7 @@ test('native import waits for confirmation and repeat receipt updates the existi
     )
       uploads++;
   });
-  await page.goto('/#notes');
+  await page.goto('/?native-test=1#notes');
   const modal = page.getByRole('dialog', { name: '导入笔记库' });
   await expect(modal).toBeVisible();
   await expect(modal).toContainText(`${name}.md`);
@@ -271,12 +311,12 @@ test('sharing original and edited copies sends distinct bytes and leaves the sou
   expect(response.ok()).toBeTruthy();
   const library = (await response.json()).library;
   try {
-    await page.goto(`/#notes/${library.id}?file=${encodeURIComponent('正文.md')}`);
+    await page.goto(`/?native-test=1#notes/${library.id}?file=${encodeURIComponent('正文.md')}`);
     await expect(
       page.locator('.reader-panel:not([hidden])').getByRole('heading', { name: '分享原文' }),
     ).toBeVisible();
     await (await readerControl(page, '分享原文件')).click();
-    await page.getByRole('button', { name: '微信分享', exact: true }).click();
+    await page.getByRole('button', { name: '系统分享', exact: true }).click();
     await expect.poll(() => page.evaluate(() => (window as any).__exports.length)).toBe(1);
     const first = await page.evaluate(() => (window as any).__exports[0]);
     expect(Buffer.from(first.data, 'base64')).toEqual(original);
@@ -380,7 +420,7 @@ test('revoking a received file before confirmation keeps the obsolete file out o
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/import/tree')
       uploads.push(request.url());
   });
-  await page.goto('/#notes');
+  await page.goto('/?native-test=1#notes');
   const modal = page.getByRole('dialog', { name: '导入笔记库' });
   await expect(modal).toContainText('最终选择.md');
   await expect(modal).not.toContainText('原选择.md');
@@ -426,14 +466,14 @@ test('WeChat sharing in a browser without a file-share API downloads a copy and 
   expect(response.ok()).toBeTruthy();
   const library = (await response.json()).library;
   try {
-    await page.goto(`/#notes/${library.id}?file=share.md`);
+    await page.goto(`/?native-test=1#notes/${library.id}?file=share.md`);
     await expect(
       page.locator('.reader-panel:not([hidden])').getByRole('heading', { name: '分享下载' }),
     ).toBeVisible();
     await (await readerControl(page, '分享原文件')).click();
     const dialog = page.getByRole('dialog', { name: '分享原文件' });
     const downloading = page.waitForEvent('download');
-    await dialog.getByRole('button', { name: '微信分享' }).click();
+    await dialog.getByRole('button', { name: '下载原文件' }).click();
     const download = await downloading;
     expect(download.suggestedFilename()).toBe('share.md');
     const stream = await download.createReadStream();

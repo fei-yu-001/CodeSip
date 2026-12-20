@@ -1,5 +1,5 @@
 import { readerControl, closeReaderTools } from './reader-controls';
-import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 async function syncNow(page: Page) {
   await closeReaderTools(page);
@@ -139,10 +139,8 @@ test('reader actions remain reachable in long documents, selected text is annota
   await page.reload();
   await expect(page.locator('article.markdown')).toHaveCSS('font-size', '18px');
   await expect(page.locator('article.markdown')).toHaveCSS('line-height', '29.7px');
-  await expect(page.locator('.avatar-mini img')).toHaveAttribute('src', '/qiqi-avatar.jpg');
-  expect(
-    await page.locator('.avatar-mini img').evaluate((el) => (el as HTMLImageElement).naturalWidth),
-  ).toBeGreaterThan(0);
+  await page.goto('/#notes');
+  await expect(page.locator('.avatar-mini svg')).toBeVisible();
 });
 
 test('edited documents restore local drafts, save independent copies and leave synced originals untouched', async ({
@@ -295,24 +293,35 @@ test('storage failure keeps the document editor open and expired sessions preser
   await page.reload();
   await expect(page.locator('.markdown-content')).toBeVisible();
   await syncNow(page);
-  await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
+  const connect = page.getByRole('button', { name: '账号与退出' }).filter({ hasText: '连接' }).first();
+  await expect(connect).toBeVisible();
   const drafts = () =>
     page.evaluate(() =>
       Object.keys(localStorage).filter((key) => key.startsWith('codesip:document:')),
     );
   expect((await drafts()).length).toBeGreaterThan(0);
+  await connect.click();
+  await page
+    .getByRole('dialog', { name: '当前账号' })
+    .getByRole('button', { name: '连接同步服务器', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
+  await page.getByRole('button', { name: '检查服务器地址', exact: true }).click();
+  await expect(page.getByRole('button', { name: '登录并同步', exact: true })).toBeEnabled();
   await page.getByLabel('账号', { exact: true }).fill('browser');
   await page.getByLabel('密码', { exact: true }).fill('browser-test-password');
-  await page.getByRole('button', { name: '进入 CodeSip', exact: true }).click();
+  await page.getByRole('button', { name: '登录并同步', exact: true }).click();
   await expect(await readerControl(page, '账号与退出')).toBeVisible();
   await page.goto(`/#notes/${lib.id}?file=note.md`);
   await expect(page.locator('.markdown-content')).toContainText('登录过期后仍保留的文档草稿');
   await (await readerControl(page, '账号与退出')).click();
-  await expect(page.locator('.avatar-large img')).toHaveAttribute('src', '/qiqi-avatar.jpg');
+  await expect(page.locator('.avatar-large svg')).toBeVisible();
   await page
     .getByRole('dialog', { name: '当前账号' })
     .getByRole('button', { name: '退出登录' })
     .click();
-  await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: '账号与退出' }).filter({ hasText: '连接' }).first(),
+  ).toBeVisible();
   expect(await drafts()).toEqual([]);
 });

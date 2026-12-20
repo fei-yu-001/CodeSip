@@ -2,11 +2,15 @@
 
 把代码和学习笔记装进口袋。电脑整理，手机慢慢读。
 
-CodeSip 是一个自托管的只读阅读器，包含手机与桌面适配的 Web/PWA 客户端、独立 Rust 后台、Obsidian 桌面同步插件、Windows 桌面客户端，以及 HarmonyOS ArkWeb 应用工程。此项目与 Eternal Jade Scroll 游戏的服务、数据库、账号及发布目录完全独立。
+CodeSip 是一个自托管的只读阅读器，包含手机与桌面适配的 Web/PWA 客户端、独立 Rust 后台、Obsidian 桌面同步插件、Windows 桌面客户端，以及 HarmonyOS ArkWeb 与 Android WebView 应用工程。HarmonyOS/Windows 本地壳以免登录本机空间启动；完整阅读器资源、ZIP/文本导入、项目清单、批注和编辑版保存在本机。云同步需要用户显式连接自选的 CodeSip 服务器（BYOS）。
 
 ## 当前可用
 
 - Windows 桌面版：独立窗口、桌面快捷方式、原生保存框、登录保留和最小化暂停，复用现有在线阅读器。[构建与安装](desktop/README.md)。
+
+- 安卓客户端：系统 WebView 加载内置阅读器，本机导入与阅读、批注与编辑版镜像备份、外部文件只读预览、系统分享导出、已配对电脑的局域网同步，阅读助手经原生网络桥直连模型接口；已在华为鸿蒙手机通过卓易通完成 debug 版真机验收。[构建与签名](android/README.md)。
+
+- Web 工作台原型：按 `docs/web-workbench-spec-2026-12-18.md` 搭的界面骨架，同一份静态产物通过 `/api/v1/system/capabilities` 区分官方控制面与自部署工作台；已接入 Argon2id + AES-256-GCM 信封加密、内存 Vault 自动锁定与 `#k=` 零知识分享解密，业务数据仍为演示。已部署到 `https://ddyu.loc.cc` 作为官方控制面预览，主网页阅读器保留在 `https://codesip.ddyu.online`。[原型说明](workbench/README.md)。
 
 - 私人账号：首次设置密钥保护的账号初始化、登录、退出、服务端会话。
 - 代码项目：ZIP 导入、目录树、按路径筛选、语法高亮、代码折叠、自动换行、全文搜索与跳转到行、字号缩放、保留阅读现场的文件标签。ZIP 可更新原项目，保留项目 ID、批注和个人编辑版。 支持删除单个文件、从首页删除项目。
@@ -50,6 +54,7 @@ npm run test:e2e
 | Obsidian 插件 | `dist/obsidian/codesip-sync/` |
 | 插件 ZIP | `dist/web/codesip-obsidian.zip` |
 | 鸿蒙工程 | `harmony/` |
+| 安卓工程 | `android/` |
 
 本地运行：构建后配置下方环境变量，再执行 `npm start`。生产运行由 systemd 直接启动原生程序。源码不会被执行，HTML 也以文本处理。
 
@@ -60,8 +65,11 @@ npm run test:e2e
 | `NODE_ENV=production` | 启用安全 Cookie，禁止开发设置密钥回退 |
 | `CODESIP_SETUP_TOKEN` | 首次设置密钥，至少 16 字符；初始化后不能再次注册 |
 | `CODESIP_PUBLIC_URL` | 公开 HTTPS 源，用于校验浏览器写请求来源 |
+| `CODESIP_ALLOWED_ORIGINS` | 逗号分隔的额外 HTTPS 应用来源；原生 BYOS 客户端需要允许 `https://codesip-local.invalid`（发布模板默认包含） |
 | `CODESIP_DB` | 独立 SQLite 数据库路径 |
 | `HOST` / `PORT` | 默认 `127.0.0.1:4318` |
+
+同源部署默认安全使用 Secure、HttpOnly 会话 Cookie。打包客户端以独立 `https://codesip-local.invalid` 应用源访问服务器；服务器对明确允许的 Origin 返回 credentialed CORS，不使用通配符，并要求 HTTPS、`SameSite=None; Secure` Cookie。自建部署若改客户端应用 Origin 或通过自定义网页域名访问，必须通过 `CODESIP_ALLOWED_ORIGINS` 明确加入源；勿允许任意站点。部署选项和局限见 [部署说明](docs/deployment.md)。
 
 本仓库的 `deploy/` 配置针对现有服务器布局，只操作 CodeSip 的命名空间：
 
@@ -94,12 +102,12 @@ Linux 发布还需执行 `npm run build:linux`（Rust musl target、Zig 与 carg
 - 笔记支持 Wikilink 文件与标题跳转、常用 Obsidian 排版及公式；块引用定位、笔记嵌入、Canvas、Dataview、Mermaid 和第三方插件/主题 CSS 尚未兼容。
 - 外链图片不会自动下载。笔记库中同步的图片可随项目保存离线。
 - 离线副本按账号隔离保存在设备浏览器中，退出登录会清除本机缓存。尚未实现端到端加密；服务器管理员能访问数据库。
-- HarmonyOS 客户端 0.1.3 已签名并安装到连接的真机，已验证本轮阅读器更新的下载和重载（2026-11-27）。阅读器更新由同一 HTTPS 服务提供；原生文件导入、分享和各系统版本的 ArkWeb 离线表现仍需分别验证。
+- HarmonyOS / Windows 安装客户端以本机资源启动，首次打开与本机项目阅读不要求账号或网络。支持直接导入 ZIP、Markdown、TXT 和常用源码，上传/解压只在本机执行；云同步是可选能力。HarmonyOS 与 Android 壳均已提供原生 `filesDir` 镜像备份桥用于恢复关键资料，但仍建议定期导出或同步作为额外备份。
 - 浏览器测试当前覆盖 Chromium 的桌面和手机尺寸。Safari/Firefox 使用磨砂降级，未做实机验证。
 
 ## 验证记录
 
-项目更新、Obsidian 排版、字号和多文件标签的修复及真机结果见 [阅读与项目更新记录](docs/reader-fixes-2026-11-27.md)。Rust 后端架构、性能对比和迁移结果见 [Rust 重构记录](docs/rust-backend-2026-11-25.md)。实际构建、测试、部署结果及尚未完成的验证见 [验收记录](docs/verification.md)。液态玻璃的设计与兼容策略见 [设计说明](docs/liquid-glass.md)。
+2026-12-20 鸿蒙版与安卓版真机调试记录见 `docs/device-debug-2026-12-20.md`，Web 工作台视觉优化与 `ddyu.loc.cc` 部署修正见 `docs/web-workbench-polish-2026-12-20.md`（本机忽略文档）。项目更新、Obsidian 排版、字号和多文件标签的修复及真机结果见 [阅读与项目更新记录](docs/reader-fixes-2026-11-27.md)。Rust 后端架构、性能对比和迁移结果见 [Rust 重构记录](docs/rust-backend-2026-11-25.md)。实际构建、测试、部署结果及尚未完成的验证见 [验收记录](docs/verification.md)。液态玻璃的设计与兼容策略见 [设计说明](docs/liquid-glass.md)。
 
 ## 目录
 
@@ -110,6 +118,7 @@ shared/      前后端数据类型
 web/         React 阅读器、离线缓存、玻璃材质
 plugin/      Obsidian 桌面同步插件
 harmony/     鸿蒙 ArkTS/ArkWeb 工程
+android/     安卓 Java/WebView 工程
 desktop/     Windows WebView2 客户端及验收工具
 deploy/      独立部署与备份脚本
 tests/       后台、插件和浏览器测试

@@ -1,5 +1,6 @@
+import { cleanupLibraries } from './library-cleanup';
 import { readerControl } from './reader-controls';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 const headers = { origin: 'http://127.0.0.1:4319' };
 test('source import, search, note images/links, offline reload and liquid controls', async ({
@@ -108,7 +109,11 @@ test('source import, search, note images/links, offline reload and liquid contro
     path: `.local/screenshots/${info.project.name}-home.png`,
     fullPage: true,
   });
-  await expect(page.locator('.search-input')).toHaveAttribute('data-optics', 'refraction');
+  // Touch devices (hover: none / pointer: coarse) intentionally get flat, opaque glass.
+  await expect(page.locator('.search-input')).toHaveAttribute(
+    'data-optics',
+    info.project.name === 'mobile' ? 'opaque' : 'refraction',
+  );
   expect(await page.locator('svg filter feDisplacementMap').count()).toBeGreaterThan(0);
   if (info.project.name === 'mobile') {
     const nav = page.locator('.mobile-nav');
@@ -195,3 +200,5 @@ test('late project responses cannot replace the currently selected project', asy
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
+
+cleanupLibraries(test);

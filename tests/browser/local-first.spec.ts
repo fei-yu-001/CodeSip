@@ -1,5 +1,6 @@
+import { cleanupLibraries } from './library-cleanup';
 import { readerControl, closeReaderTools } from './reader-controls';
-import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { test, expect, type Page, type BrowserContext } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 const origin = 'http://127.0.0.1:4319';
 let cookies: Awaited<ReturnType<BrowserContext['cookies']>>;
@@ -239,3 +240,5 @@ test('sync updates saved files without downloading unread files and keeps full a
   await page.goto(`/#notes/${library.id}?file=d.md`);
   await expect(page.getByRole('heading', { name: '完整离线的新文件', exact: true })).toBeVisible();
 });
+
+cleanupLibraries(test);

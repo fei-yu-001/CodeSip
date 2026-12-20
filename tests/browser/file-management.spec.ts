@@ -1,4 +1,4 @@
-import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { test, expect, type Page, type BrowserContext } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 import { readerControl, closeReaderTools } from './reader-controls';
 const origin = 'http://127.0.0.1:4319';

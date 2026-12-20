@@ -1,113 +1,119 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 const origin = 'http://127.0.0.1:4319';
-const models = ['deepseek-ai/DeepSeek-V4.1-Flash-1017', 'GLM-5.3', 'zai-org/GLM-5.3-Flash'];
-for (const width of [1440, 373, 412]) {
-  test(`preset models and custom settings remain isolated at ${width}px`, async ({
-    page,
-  }, info) => {
-    test.skip(
-      (info.project.name === 'desktop') !== (width === 1440),
-      'one matching device per viewport',
-    );
-    await page.setViewportSize({ width, height: 960 });
-    const setup = (await (await page.request.get('/api/status')).json()).needsSetup;
-    const auth = await page.request.post(setup ? '/api/auth/setup' : '/api/auth/login', {
+
+async function openAssistant(page: import('@playwright/test').Page) {
+  const status = await (await page.request.get('/api/status')).json();
+  const response = await page.request.post(
+    status.needsSetup ? '/api/auth/setup' : '/api/auth/login',
+    {
       headers: { origin },
       data: {
         username: 'browser',
         password: 'browser-test-password',
-        ...(setup ? { setupToken: 'browser-test-setup-key' } : {}),
+        ...(status.needsSetup ? { setupToken: 'browser-test-setup-key' } : {}),
       },
-    });
-    expect(auth.ok()).toBeTruthy();
-    const calls: string[] = [];
-    await page.route('https://ai.ximupowers.tech/**', async (route) => {
-      const request = route.request();
-      expect(request.method()).toBe('POST');
-      const body = request.postDataJSON();
-      calls.push(body.model);
-      expect(request.headers().authorization).toBe('Bearer synthetic-preset-key');
-      expect(JSON.stringify(body)).not.toContain('synthetic-preset-key');
-      await route.fulfill({
-        contentType: 'application/json',
-        body: JSON.stringify({ choices: [{ message: { content: `合成回答 ${body.model}` } }] }),
-      });
-    });
-    await page.goto('/');
-    await page.getByRole('button', { name: '打开七七' }).click();
-    const dialog = page.getByRole('dialog', { name: '七七', exact: true });
-    for (const model of models) {
-      await dialog.getByRole('button', { name: '七七 API 设置' }).click();
-      await expect(dialog.getByRole('textbox', { name: 'API 地址', exact: true })).toHaveValue(
-        'https://ai.ximupowers.tech/v1',
-      );
-      const selector = dialog.getByRole('combobox', { name: '模型', exact: true });
-      await expect(selector.locator('option')).toHaveCount(3);
-      await selector.selectOption(model);
-      await dialog.getByLabel('API Key', { exact: true }).fill('synthetic-preset-key');
-      await dialog.getByRole('button', { name: '保存 API 设置' }).click();
-      await dialog.getByRole('textbox', { name: '给七七的消息' }).fill('合成问题');
-      await dialog.getByRole('button', { name: '发送', exact: true }).click();
-      await expect(dialog.getByText(`合成回答 ${model}`, { exact: true })).toBeVisible();
-      await expect(dialog.getByRole('button', { name: '停止生成' })).toHaveCount(0);
-    }
-    expect(calls).toEqual(models);
-    await dialog.getByRole('button', { name: '七七 API 设置' }).click();
-    await dialog.getByRole('checkbox', { name: '在此设备记住密钥' }).check();
-    await dialog
-      .getByRole('textbox', { name: 'API 地址', exact: true })
-      .fill('https://ai.ximupowers.tech/v1/chat/completions');
-    await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue('synthetic-preset-key');
-    await dialog
-      .getByRole('textbox', { name: 'API 地址', exact: true })
-      .fill('https://custom.example/v1');
-    await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue('');
-    await expect(dialog.getByRole('checkbox', { name: '在此设备记住密钥' })).not.toBeChecked();
-    await dialog.getByRole('textbox', { name: '模型', exact: true }).fill('custom-model');
-    await dialog.getByLabel('API Key', { exact: true }).fill('synthetic-other-provider-key');
-    await dialog.getByRole('button', { name: '保存 API 设置' }).click();
-    await dialog.getByRole('button', { name: '七七 API 设置' }).click();
-    await expect(dialog.getByRole('textbox', { name: '模型', exact: true })).toHaveValue(
-      'custom-model',
-    );
-    await dialog.getByRole('button', { name: '使用七七预设' }).click();
-    await dialog.getByLabel('API Key', { exact: true }).fill('synthetic-preset-key');
-    await dialog
-      .getByRole('textbox', { name: 'API 地址', exact: true })
-      .fill('https://custom.example/v1');
-    await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue('');
-    await dialog.getByLabel('API Key', { exact: true }).fill('synthetic-other-provider-key');
-    await dialog
-      .getByRole('textbox', { name: 'API 地址', exact: true })
-      .fill('https://ai.ximupowers.tech/v1');
-    await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue('');
-    await page.screenshot({
-      path: `.local/decoupling-acceptance-20261128/qiqi-settings-${width}.png`,
-    });
-    await dialog.getByLabel('API Key', { exact: true }).fill('synthetic-preset-key');
-    await dialog
-      .getByRole('textbox', { name: 'API 地址', exact: true })
-      .fill('https://custom.example/v1');
-    await dialog.getByLabel('API Key', { exact: true }).fill('synthetic-other-provider-key');
-    await dialog.getByRole('button', { name: '使用七七预设' }).click();
-    await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue('');
-    await dialog.getByRole('button', { name: '关闭七七' }).click();
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          window.dispatchEvent(new Event('codesip:before-update', { cancelable: true })),
-        ),
-      )
-      .toBe(true);
-    expect(
-      await page.evaluate(() =>
-        Object.keys(localStorage)
-          .filter((key) => key.startsWith('codesip:qiqi:'))
-          .some((key) => /synthetic-.*-key/.test(localStorage.getItem(key) || '')),
-      ),
-    ).toBe(false);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
-  });
+    },
+  );
+  expect(response.ok()).toBeTruthy();
+  await page.goto('/');
+  await page.getByRole('button', { name: '打开阅读助手' }).click();
+  return page.getByRole('dialog', { name: '阅读助手', exact: true });
 }
+
+test('blank settings accept a user model and clear the key when changing providers', async ({
+  page,
+}) => {
+  const endpoint = 'https://model.example/v1/chat/completions';
+  const requests: any[] = [];
+  await page.route('https://model.example/**', async (route) => {
+    const request = route.request();
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': 'authorization,content-type',
+      'access-control-allow-methods': 'POST,OPTIONS',
+    };
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    requests.push(request.postDataJSON());
+    expect(request.url()).toBe(endpoint);
+    expect(request.headers().authorization).toBe('Bearer synthetic-bitwise-key');
+    await route.fulfill({
+      headers,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        choices: [{ message: { content: '合成回答' }, finish_reason: 'stop' }],
+      }),
+    });
+  });
+  const dialog = await openAssistant(page);
+  await dialog.getByRole('button', { name: '阅读助手 API 设置' }).click();
+  const address = dialog.getByLabel('API 地址', { exact: true });
+  const models = dialog.getByRole('combobox', { name: '模型', exact: true });
+  await expect(address).toHaveValue('');
+  await expect(models).toHaveValue('');
+  await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue('');
+  await address.fill('https://previous.example/v1');
+  await dialog.getByLabel('API Key', { exact: true }).fill('synthetic-other-provider-key');
+  await address.fill('https://model.example/v1');
+  await models.fill('model-b');
+  await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue('');
+  await dialog.getByLabel('API Key', { exact: true }).fill('synthetic-bitwise-key');
+  await dialog.getByRole('button', { name: '保存 API 设置' }).click();
+  await dialog.getByRole('textbox', { name: '给阅读助手的消息' }).fill('测试模型调用');
+  await dialog.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(dialog.locator('.qiqi-answer').last()).toContainText('合成回答');
+  expect(requests).toHaveLength(1);
+  expect(requests[0].model).toBe('model-b');
+  expect(JSON.stringify(requests[0])).not.toContain('synthetic-bitwise-key');
+});
+
+test('assistant configuration JSON imports the personal settings and exports without a key by default', async ({
+  page,
+}) => {
+  const dialog = await openAssistant(page);
+  await dialog.getByRole('button', { name: '阅读助手 API 设置' }).click();
+  await dialog.getByRole('textbox', { name: '助手昵称' }).fill('小斐阅读助手');
+  await dialog.getByRole('textbox', { name: '附加角色设定' }).fill('回答简洁。');
+  await dialog.getByLabel('API 地址', { exact: true }).fill('https://model.example/v1');
+  await dialog.getByLabel('模型', { exact: true }).fill('model-a');
+  await dialog.getByLabel('API Key', { exact: true }).fill('synthetic-config-key');
+  const downloadPromise = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: '导出助手配置' }).click();
+  const download = await downloadPromise;
+  const path = await download.path();
+  expect(path).toBeTruthy();
+  const fs = await import('node:fs/promises');
+  const exported = JSON.parse(await fs.readFile(path!, 'utf8'));
+  expect(exported.name).toBe('小斐阅读助手');
+  expect(exported.persona).toBe('回答简洁。');
+  expect(exported.apiKey).toBeUndefined();
+
+  const avatar =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=';
+  const json = {
+    version: 1,
+    name: '书页',
+    avatar,
+    persona: '语气活泼。',
+    baseUrl: 'https://imported.example/v1',
+    model: 'glm-5.4',
+    models: ['glm-5.4', 'glm-5.3'],
+    rememberKey: true,
+    apiKey: 'synthetic-imported-key',
+  };
+  await dialog.getByLabel('选择助手配置文件').setInputFiles({
+    name: 'assistant.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(json)),
+  });
+  await expect(dialog.getByRole('textbox', { name: '助手昵称' })).toHaveValue('书页');
+  await expect(dialog.getByRole('textbox', { name: 'API 地址', exact: true })).toHaveValue(
+    'https://imported.example/v1',
+  );
+  await expect(dialog.getByRole('combobox', { name: '模型', exact: true })).toHaveValue('glm-5.4');
+  await expect(dialog.locator('#codesip-assistant-models option')).toHaveCount(2);
+  await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue('synthetic-imported-key');
+  await expect(dialog.getByLabel('附加角色设定')).toHaveValue('语气活泼。');
+  await dialog.getByRole('button', { name: '保存 API 设置' }).click();
+  await expect(dialog.locator('.qiqi-assistant-identity strong')).toHaveText('书页');
+  await expect(dialog.locator('.qiqi-assistant-identity img')).toHaveAttribute('src', avatar);
+});

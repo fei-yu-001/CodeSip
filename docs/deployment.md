@@ -6,7 +6,24 @@
 
 `deploy/install.py` 在变更前后分别验证已有游戏健康接口，只读取状态。只在 nginx 配置测试通过后 reload，不 restart 游戏服务。失败时恢复 CodeSip 的旧发布链接和站点配置。
 
+## BYOS 与跨源客户端
+
+Rust API 可由 Web/PWA、Obsidian 插件或独立安装客户端共同使用。客户端跨源访问只允许明确的 HTTPS Origin：
+
+- 原生/HarmonyOS/Windows 安装客户端使用 `https://codesip-local.invalid`，发布模板在 `/etc/codesip/codesip.env` 的 `CODESIP_ALLOWED_ORIGINS` 中默认包含该值。
+- 从自定义 HTTPS 网页域名运行客户端时，将该站点的纯 Origin（不含路径、查询或凭据）加入逗号分隔的 `CODESIP_ALLOWED_ORIGINS`，然后重启 CodeSip。
+- 后端只给 allowlist 中的 Origin 返回精确 `Access-Control-Allow-Origin` 和 credentials，预检仅开放项目需要的 HTTP 方法及 `Content-Type` / `Authorization`。不得配置通配符来源。
+- 生产会话 Cookie 使用 `HttpOnly; Secure; SameSite=None`，因为隔离的本地安装源与用户自建服务器属于跨站请求；写请求仍由 `Origin` allowlist 校验。共享服务器应保持 HTTPS。
+- `CODESIP_PUBLIC_URL` 继续是服务公开源，用于保护常规 Web 写请求；`CODESIP_ALLOWED_ORIGINS` 只增补可信客户端，不改公开 URL 或 nginx。
+
+`CODESIP_ALLOWED_ORIGINS` 的格式在启动时校验；只接受 HTTP(S) 源，不接受 URL 路径、查询、凭据或通配符。使用非默认安装 Origin 的客户端构建必须同步更新服务端 allowlist。
+
+## Web 工作台部署模式
+
+`CODESIP_DEPLOY_MODE` 控制公开能力接口 `GET /api/v1/system/capabilities` 的返回，只接受 `self_hosted`（默认，完整自部署工作台）与 `cloud_control_only`（官方公网控制面，隐藏阅读/冲突/分享数据面入口）；其他值服务启动即报错。该接口无需登录、不读取数据库。当前仅返回能力描述，工作台数据面接口尚未实现。
+
 ## 首次部署
+
 
 1. 本地通过类型检查、集成测试、浏览器测试和构建。
 2. `npm run build:linux` 构建 Linux 原生程序，再用 `npm run release` 输出 `.local/codesip-release.tar.gz` 与首次部署的私有环境配置。
@@ -44,7 +61,7 @@ journalctl -u codesip -n 50 --no-pager
 sudo python3 /opt/harmonyos/services/codesip/current/deploy/backup.py
 ```
 
-备份通过 SQLite 在线备份接口完成，输出到 `/var/backups/codesip`，不会直接复制正在写入的 WAL 数据库。当前未自动配置备份定时器。
+备份通过 SQLite 在线备份接口完成，输出到 `/var/backups/codesip`，不会直接复制正在写入的 WAL 数据库。2026-12-20 起已配置 `codesip-backup.timer` 每日定时备份（`03:15:00 UTC`，随机抖动 15 分钟），`backup.py` 会执行 `PRAGMA quick_check` 并保留最近 14 份定时快照（不动升级前的 `codesip-before-*.sqlite`）。
 
 ## 回滚
 
@@ -71,8 +88,41 @@ Web `836cd8335c9f` 已上线，源码提交 `95f4157`，发布标识 `20261203T0
 发布校验、备份和手机更新方式见 [阅读排版验收及上线记录](reader-readability-2026-12-03.md#线上发布)。线上更新不替换鸿蒙安装包内的原生桥和本地阅读资源。
 
 
-## 2026-12-03 七七阅读半屏对话
+## 2026-12-03 阅读助手半屏对话
 
-Web `480e755800f5` 已上线，源码提交 `509ee66`，发布标识 `20261203T054035Z`。阅读时七七使用半屏或悬浮面板，收起成胶囊仍可继续回答；原文阅读位置和聊天草稿保留。数据库备份及发布后校验通过。
+Web `480e755800f5` 已上线，源码提交 `509ee66`，发布标识 `20261203T054035Z`。阅读时阅读助手使用半屏或悬浮面板，收起成胶囊仍可继续回答；原文阅读位置和聊天草稿保留。数据库备份及发布后校验通过。
 
-手机通过「账号与退出 → 检查应用更新 → 重载更新」获取新版。交互验收、测试范围、发布校验和真机键盘验证边界见 [七七阅读半屏对话](qiqi-reading-sheet-2026-12-03.md)。
+手机通过「账号与退出 → 检查应用更新 → 重载更新」获取新版。交互验收、测试范围、发布校验和真机键盘验证边界见 [阅读助手半屏对话](qiqi-reading-sheet-2026-12-03.md)。
+
+## 2026-12-20 ddyu.loc.cc 部署（方向已修正）
+
+`ddyu.loc.cc` 已按 `docs/web-workbench-spec-2026-12-18.md` 改为官方公网控制面：部署 Web 工作台 `dist/workbench`，后端 `CODESIP_DEPLOY_MODE=cloud_control_only`，隐藏阅读、冲突与分享数据面入口；原主网页阅读器仍由 `https://codesip.ddyu.online` 提供。发布标识 `20261220T074600Z`，前一个发布 `20261219T181630Z`。
+
+- 发布包：`scripts/package-release.py` 同时打包 `dist/web` 与 `dist/workbench`；发布包 SHA-256 `2ff1f45882d1b7d9a5861bd18444372becb6b06037dc249c0e9d1e1c51390839`。`deploy/update.py` 升级前数据库备份为 `/var/backups/codesip/codesip-before-20261220T074600Z.sqlite`，原生数据库校验通过；游戏健康检查前后均为 200。
+- 后续构建约定：`npm run build` 在非 `store` 模式下会同时构建 `dist/web`、`dist/workbench`、`dist/server` 与 Obsidian 插件；`scripts/package-release.py` 打包前会校验 `dist/web/index.html` 和 `dist/workbench/index.html` 均已生成。
+- 环境：`/etc/codesip/codesip.env` 修改前备份为 `/root/codesip.env.bak-20261220T074616Z`；设置 `CODESIP_PUBLIC_URL=https://codesip.ddyu.online`、`CODESIP_ALLOWED_ORIGINS=https://ddyu.loc.cc,https://codesip-local.invalid`、`CODESIP_DEPLOY_MODE=cloud_control_only`、`CODESIP_STATIC_DIR=dist/workbench`。
+- nginx：`/etc/nginx/sites-available/codesip` 修改前备份为 `/root/codesip-nginx.bak-20261220T074616Z`；`ddyu.loc.cc` 反向代理到 `127.0.0.1:4318`（由后端返回工作台静态产物）；`codesip.ddyu.online` 直接由 nginx 提供 `current/dist/web` 静态文件并仅将 `/api/` 代理到后端。`www.ddyu.loc.cc` 与 HTTP 继续 301 到 `https://ddyu.loc.cc`。`nginx -t` 通过后 reload。
+- 校验：`https://codesip.ddyu.online/api/health`、`https://ddyu.loc.cc/api/health`、`https://jade.ddyu.online/api/health` 均为 200；两个域名的 `/api/v1/system/capabilities` 均返回 `cloud_control_only`，`reader`/`conflicts`/`share` 为 false；`https://ddyu.loc.cc/` 标题为 `CodeSip 工作台`，`https://codesip.ddyu.online/` 标题为 `CodeSip · 饭后溜溜码`。浏览器访问 `https://ddyu.loc.cc/overview` 导航仅显示概览、设备、AI 中枢、设置，无控制台错误。
+- 范围：`ddyu.loc.cc` 的工作台仍是演示数据原型，未接入真实数据面与账号登录；不要把真实笔记数据当作已托管。`CODESIP_DEPLOY_MODE` 目前只控制能力接口与前端入口显隐，数据面 API 尚未按模式拦截。
+
+## 2026-12-20 审计修复上线
+
+发布标识 `20261220T081651Z`（前一个发布 `20261220T074600Z`），发布包 SHA-256 `6278804efcbd00d366f8e3b8d3810ed3161df4b30dadb12b3b6085217ebedc88`，二进制 SHA-256 `018c96b8a61510f321b094e8c9499c275ee99c6855000e884d5d7065007d527a`。
+
+- `server-rust/src/http.rs`：新增 `page_csp()`，仅在 `CODESIP_STATIC_DIR` 末级目录为 `workbench` 时放行 `script-src 'self' 'wasm-unsafe-eval'`（Argon2id WASM 必需）；主网页阅读器与其他静态目录保持 `script-src 'self'`。
+- `deploy/nginx.conf`：在 `codesip.ddyu.online` 的静态托管 `location`（`/`、`/assets/`、`= /widget-sandbox.html`）恢复 `Strict-Transport-Security`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: same-origin`、`X-Frame-Options`（主站 `DENY`，沙箱 `SAMEORIGIN`）、`Content-Security-Policy` 与 `Cache-Control`（`/` 与沙箱 `no-cache`，`/assets/` immutable 一年）。
+- `scripts/build.mjs`：非 `store` 构建自动附带构建 `dist/workbench`；`scripts/package-release.py` 打包前校验 `dist/web/index.html` 与 `dist/workbench/index.html` 存在。
+- 备份：数据库 `/var/backups/codesip/codesip-before-20261220T081651Z.sqlite`，nginx `/root/codesip-nginx.bak-20261220T081654Z`；`nginx -t` 通过后 reload，升级前后游戏健康均为 200。
+- 线上验证：`codesip.ddyu.online/` 与 `/widget-sandbox.html` 安全头和缓存头恢复；`ddyu.loc.cc/` 的 CSP 含 `script-src 'self' 'wasm-unsafe-eval'`；三个 `/api/health` 均 200，`/api/v1/system/capabilities` 仍返回 `cloud_control_only`（`reader`/`conflicts`/`share` 为 false）。
+
+## 2026-12-20 工作台拆包与每日自动备份上线
+
+发布标识 `20261220T092112Z`（前一个发布 `20261220T081651Z`），发布包 SHA-256 `6c5f4db384fbcd6c70f6c91fa2b5a87b918f944a444c3a5f8c838f0861d018c9`，数据库升级前备份 `codesip-before-20261220T092112Z.sqlite`，游戏健康前后均为 200。
+
+- Web 工作台 `Reader` / `Conflicts` / `Share` 路由改为懒加载，首屏 JS 从 `653.95 kB` 降至 `308.56 kB`（gzip `98.94 kB`）。
+- 安装并启用 `codesip-backup.service` + `codesip-backup.timer`；手动实跑生成 `codesip-20261220T092115Z.sqlite`（`quick_check=ok`, `pruned=0`），下次定时触发 `Mon 2026-12-21 03:29:20 UTC`。
+- 新增开源脱敏模板 `deploy/nginx.example.conf`；详见本机文档 `docs/release-readiness-2026-12-20.md`。
+
+### 历史记录（2026-12-19 首次配置）
+
+工作台域名及其 `www` 子域名最初由静态托管 CNAME 改为指向服务器的 DNS only A 记录；TLS 证书由 certbot 通过 DNS-01 签发，续期凭据单独保存在服务器 root-only 文件中，不复用其他站点的凭据。

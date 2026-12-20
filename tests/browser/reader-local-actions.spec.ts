@@ -1,11 +1,11 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 const origin = 'http://127.0.0.1:4319';
 const endpoint = 'https://edit-fixture.example/v1/chat/completions';
 const reader = (page: Page) => page.locator('.reader-panel:not([hidden])');
-const chat = (page: Page) => page.getByRole('dialog', { name: '七七', exact: true });
+const chat = (page: Page) => page.getByRole('dialog', { name: '阅读助手', exact: true });
 const oldText = '这是需要更正的说明。';
-const newText = '这是七七更正后的说明。';
+const newText = '这是阅读助手更正后的说明。';
 const note = '# 合成笔记\n\n' + oldText + '\n\n' + '保持阅读位置的段落。\n\n'.repeat(60);
 let libraryId = '';
 let userId = '';
@@ -51,12 +51,12 @@ async function openNote(page: Page) {
   );
 }
 async function setupEdit(page: Page) {
-  await reader(page).getByRole('button', { name: '选段问七七' }).click();
-  await chat(page).getByRole('button', { name: '七七 API 设置' }).click();
+  await reader(page).getByRole('button', { name: '选段问阅读助手' }).click();
+  await chat(page).getByRole('button', { name: '阅读助手 API 设置' }).click();
   await chat(page)
     .getByRole('textbox', { name: 'API 地址', exact: true })
     .fill('https://edit-fixture.example/v1');
-  await chat(page).getByRole('textbox', { name: '模型', exact: true }).fill('synthetic-model');
+  await chat(page).getByRole('combobox', { name: '模型', exact: true }).fill('synthetic-model');
   await chat(page).getByLabel('API Key', { exact: true }).fill('synthetic-key');
   await chat(page).getByRole('button', { name: '保存 API 设置' }).click();
   await expect(chat(page).getByRole('checkbox')).toHaveCount(0);
@@ -98,9 +98,9 @@ async function propose(page: Page) {
       }),
     });
   });
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('帮我更正这份文档');
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('帮我更正这份文档');
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
-  await expect(chat(page).getByRole('region', { name: '七七文档修改' })).toBeVisible();
+  await expect(chat(page).getByRole('region', { name: '阅读助手文档修改' })).toBeVisible();
 }
 for (const width of [373, 412, 1440]) {
   test(`annotation jump and local AI edit confirmation at ${width}`, async ({ page }, info) => {
@@ -134,8 +134,8 @@ for (const width of [373, 412, 1440]) {
     await page.screenshot({ path: `.local/reader-features-20261202/edit-preview-${width}.png` });
     expect(writes).toEqual([]);
     await chat(page).getByRole('button', { name: '确认保存编辑版', exact: true }).click();
-    await expect(chat(page).getByRole('region', { name: '七七文档修改' })).toBeHidden();
-    await chat(page).getByRole('button', { name: '关闭七七' }).click();
+    await expect(chat(page).getByRole('region', { name: '阅读助手文档修改' })).toBeHidden();
+    await chat(page).getByRole('button', { name: '关闭阅读助手' }).click();
     await expect(reader(page).locator('.markdown-content')).toContainText(newText);
     expect(writes).toEqual([]);
     const remote = await page.request.get(
@@ -188,7 +188,7 @@ test('a stale AI preview cannot overwrite a newer local edit', async ({ page }, 
     { userId, libraryId },
   );
   await chat(page).getByRole('button', { name: '确认保存编辑版', exact: true }).click();
-  await expect(chat(page).getByRole('region', { name: '七七文档修改' })).toContainText(
+  await expect(chat(page).getByRole('region', { name: '阅读助手文档修改' })).toContainText(
     '编辑版已变化',
   );
 });
@@ -201,6 +201,15 @@ test('code annotation jump restores its line without affecting the other file', 
   await reader(page).getByRole('button', { name: '添加标注' }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('代码第七十行');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
+  await reader(page).getByRole('button', { name: '查看批注列表' }).click();
+  const search = page.getByLabel('筛选批注');
+  await search.fill('L71');
+  await expect(page.getByText('没有匹配的批注')).toBeVisible();
+  await search.fill('第七十行');
+  await expect(page.locator('.annotation-list-item')).toHaveCount(1);
+  await search.fill('L70');
+  await page.getByRole('button', { name: '跳转到第 70 行' }).click();
+  await expect(page.getByRole('dialog', { name: '批注列表' })).toBeHidden();
   await reader(page)
     .locator('.cm-scroller')
     .evaluate((node) => {
@@ -236,8 +245,8 @@ test('confirmed edits work without the sync service and preserve an existing loc
     await route.abort();
   });
   await chat(page).getByRole('button', { name: '确认保存编辑版', exact: true }).click();
-  await expect(chat(page).getByRole('region', { name: '七七文档修改' })).toBeHidden();
-  await chat(page).getByRole('button', { name: '关闭七七' }).click();
+  await expect(chat(page).getByRole('region', { name: '阅读助手文档修改' })).toBeHidden();
+  await chat(page).getByRole('button', { name: '关闭阅读助手' }).click();
   await expect(reader(page).locator('.markdown-content')).toContainText(newText);
   await expect(reader(page).locator('.markdown-content')).toContainText('我的已有草稿');
   expect(syncRequests).toBe(0);
@@ -274,7 +283,7 @@ test('a changed source version invalidates the preview before saving', async ({ 
     { userId, libraryId },
   );
   await chat(page).getByRole('button', { name: '确认保存编辑版', exact: true }).click();
-  await expect(chat(page).getByRole('region', { name: '七七文档修改' })).toContainText(
+  await expect(chat(page).getByRole('region', { name: '阅读助手文档修改' })).toContainText(
     '文档版本已变化',
   );
   await expect(reader(page).locator('.markdown-content')).toContainText(oldText);

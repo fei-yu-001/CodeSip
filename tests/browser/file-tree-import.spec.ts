@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 import type { Library, Manifest } from '../../shared/types';
 const origin = 'http://127.0.0.1:4319';

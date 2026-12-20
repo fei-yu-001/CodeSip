@@ -1,5 +1,6 @@
+import { cleanupLibraries } from './library-cleanup';
 import { readerControl } from './reader-controls';
-import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { test, expect, type Page, type BrowserContext } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 const origin = 'http://127.0.0.1:4319';
 let cookies: Awaited<ReturnType<BrowserContext['cookies']>>;
@@ -161,3 +162,5 @@ test('offscreen images wait for the viewport, duplicate images share a verified 
   );
   expect(requested).toEqual(['near.png', 'far.png']);
 });
+
+cleanupLibraries(test);

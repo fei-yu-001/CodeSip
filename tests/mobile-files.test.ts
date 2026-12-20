@@ -13,8 +13,9 @@ import {
   base64ToBytes,
 } from '../web/src/mobile/filePolicy';
 
-const origin = 'https://codesip.ddyu.online/';
+const remote = 'https://sync.example.test/';
 const local = 'https://codesip-local.invalid/local-reader.html';
+const app = 'https://codesip-local.invalid/index.html';
 const source = new Map<
   string,
   { bytes: Uint8Array; size?: number; isFile?: boolean; fail?: boolean }
@@ -55,7 +56,7 @@ const sdk = {
         this.name = decodeURIComponent(uri.split('/').at(-1)!);
       }
     },
-    getUriFromPath: (value: string) => `file://online.ddyu.codesip${value}`,
+    getUriFromPath: (value: string) => `file://io.github.feiyu001.codesip${value}`,
   },
   fileIo: {
     OpenMode: { READ_ONLY: 0, WRITE_ONLY: 1, CREATE: 64 },
@@ -173,6 +174,9 @@ function bridge(main = local, frame = main) {
   );
   return { api, page };
 }
+function appBridge() {
+  return bridge(app);
+}
 
 test('local file validation rejects traversal, control names, binaries and oversized files', () => {
   for (const name of [
@@ -201,10 +205,17 @@ test('local file validation rejects traversal, control names, binaries and overs
   assert.deepEqual(base64ToBytes(bytesToBase64(text)), text);
   assert.throws(() => base64ToBytes('!!'));
 });
+test('the declared bundle name matches the application manifest', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const manifest = JSON.parse(await readFile('harmony/AppScope/app.json5', 'utf8'));
+  assert.equal(manifest.app.bundleName, native.BUNDLE_NAME);
+  assert.equal(native.BUNDLE_NAME, 'io.github.feiyu001.codesip');
+});
 test('native policy rejects own private files, ambiguous URIs and non-document pages', () => {
   for (const uri of [
     'file:///etc/key',
-    'file://online.ddyu.codesip/data/private/key.md',
+    'file://io.github.feiyu001.codesip/data/private/key.md',
+    'file://IO.GITHUB.Feiyu001.codesip/data/private/key.md',
     'file://com.x/../key.md',
     'file://com.x/%2e%2e/key.md',
     'file://com.x/a%5cb.md',
@@ -214,10 +225,11 @@ test('native policy rejects own private files, ambiguous URIs and non-document p
     assert.equal(native.validIncomingUri(uri), false, uri);
   assert.equal(native.validIncomingUri('file://docs/storage/复习.md'), true);
   for (const page of [
-    origin + 'api/libraries/x/file',
-    'https://codesip.ddyu.online.evil/',
+    remote + 'api/libraries/x/file',
+    'https://sync.example.test.evil/',
     'https://codesip-local.invalid.evil/local-reader.html',
-    origin + '?page=other',
+    remote + '?page=other',
+    app + '/escaped',
   ]) {
     const { api } = bridge(page);
     assert.equal(api.version(), 0);
@@ -225,8 +237,10 @@ test('native policy rejects own private files, ambiguous URIs and non-document p
     assert.equal(api.shareText('{}'), false);
     assert.equal(api.snapshot(), '{}');
   }
-  assert.equal(bridge(origin, origin + 'api/file').api.version(), 0);
-  assert.equal(bridge(local, origin).api.version(), 0);
+  assert.equal(bridge(remote, remote + 'api/file').api.version(), 0);
+  assert.equal(bridge(local, remote).api.version(), 0);
+  assert.equal(bridge(local, app).api.version(), 0, 'surfaces never share a capability');
+  assert.equal(bridge(app, app).api.version(), 1);
 });
 test('file receipt is read-only and transfers exact original bytes across bounded chunks', async () => {
   reset();
@@ -251,9 +265,9 @@ test('file receipt is read-only and transfers exact original bytes across bounde
   );
   assert.equal(closed.length, 1);
   assert.equal(
-    bridge(origin).api.read(info.id, 0),
+    bridge(remote).api.read(info.id, 0),
     '',
-    'cloud cannot read an unselected local file',
+    'an untrusted page cannot read an unselected local file',
   );
 });
 test('read grant, directory, growing file, large file and failed reads are rejected and closed', async () => {
@@ -276,25 +290,27 @@ test('read grant, directory, growing file, large file and failed reads are rejec
     assert.equal(handles.size, 0);
   }
 });
-test('hot receipt invalidates old ids and cloud import requires explicit staging', async () => {
+test('hot receipt invalidates old ids and the app receives a staged import only on request', async () => {
   reset();
   await native.fileInbox.receive(fixture('a.md'));
   const localBridge = bridge().api;
   const id = JSON.parse(localBridge.snapshot()).file.id;
   assert.equal(localBridge.openLibrary(id), true);
   assert.equal(JSON.parse(localBridge.snapshot()).file, undefined);
-  assert.equal(localBridge.read(id, 0), '');
+  assert.equal(localBridge.read(id, 0), '', 'the external reader cannot read a staged file');
   assert.equal(localBridge.share(id), false);
-  const cloudBridge = bridge(origin).api;
-  assert.equal(JSON.parse(cloudBridge.pendingImport()).id, id);
-  assert.notEqual(cloudBridge.read(id, 0), '');
-  assert.equal(cloudBridge.acknowledgeImport('wrong'), false);
-  assert.equal(cloudBridge.acknowledgeImport(id), true);
-  assert.equal(cloudBridge.read(id, 0), '');
+  assert.equal(localBridge.pendingImport(), '');
+  assert.equal(localBridge.acknowledgeImport(id), false);
+  const staged = appBridge().api;
+  assert.equal(JSON.parse(staged.pendingImport()).id, id);
+  assert.notEqual(staged.read(id, 0), '');
+  assert.equal(staged.acknowledgeImport('wrong'), false);
+  assert.equal(staged.acknowledgeImport(id), true);
+  assert.equal(staged.read(id, 0), '');
   await native.fileInbox.receive(fixture('b.md'));
   assert.equal(localBridge.read(id, 0), '');
   assert.equal(localBridge.openLibrary(id), false);
-  assert.equal(cloudBridge.pendingImport(), '');
+  assert.equal(staged.pendingImport(), '');
 });
 test('share reception accepts exactly one authorized file and does not read content URIs', async () => {
   reset();
@@ -321,7 +337,9 @@ test('sharing exports only chosen bytes to an isolated file and never treats dis
   const record = shared as { uri: string; utd: string; title: string };
   assert.match(
     record.uri,
-    /^file:\/\/online\.ddyu\.codesip\/cache\/codesip-share\/[a-z0-9-]{36}\/课件\.md$/,
+    new RegExp(
+      `^file://${native.BUNDLE_NAME.replaceAll('.', '\\.')}/cache/codesip-share/[a-z0-9-]{36}/课件\\.md$`,
+    ),
   );
   assert.equal(record.utd, 'general.markdown');
   assert.deepEqual(new Uint8Array(Buffer.concat(writes)), original);
@@ -330,10 +348,10 @@ test('sharing exports only chosen bytes to an isolated file and never treats dis
   assert.equal(api.shareStatus(), 'closed');
   assert.equal(api.shareText(JSON.stringify({ name: 'a.md', data: 'QQ==' })), false);
   assert.equal(
-    bridge(origin).api.shareText(JSON.stringify({ name: '../secret.md', data: 'QQ==' })),
+    bridge(remote).api.shareText(JSON.stringify({ name: '../secret.md', data: 'QQ==' })),
     false,
   );
-  assert.equal(bridge(origin).api.shareText(JSON.stringify({ name: 'a.md', data: '!!!!' })), false);
+  assert.equal(bridge(remote).api.shareText(JSON.stringify({ name: 'a.md', data: '!!!!' })), false);
 });
 
 test('partial native reads and writes preserve every byte of a multi-chunk file', async () => {
@@ -393,6 +411,7 @@ test('packaged local reader serves only bundled assets and denies network and pa
     'https://codesip-local.invalid/../private',
     'https://codesip-local.invalid/assets/%2e%2e/secret.js',
     'https://codesip-local.invalid/secret',
+    'https://codesip-local.invalid/local-reader/assets/old.js',
     'https://codesip-local.invalid.evil/assets/x.js',
   ]) {
     const response = native.localAsset(
@@ -407,7 +426,7 @@ test('packaged local reader serves only bundled assets and denies network and pa
     context,
   );
   assert.equal(response.code, 200);
-  assert.deepEqual(paths, ['local-reader/local-reader.html']);
+  assert.deepEqual(paths, ['app/local-reader.html']);
   const policy = response.headers.find(
     (h: { headerKey: string }) => h.headerKey === 'Content-Security-Policy',
   ).headerValue;
@@ -419,33 +438,65 @@ test('packaged local reader serves only bundled assets and denies network and pa
   );
   assert.equal(post.code, 404);
   for (const asset of [
-    'assets/markdown.worker-5VwYNJVM.js',
-    'assets/local-reader-CPpm0m83.css',
-    'assets/KaTeX_Main-Regular-B22Nviop.woff2',
+    'markdown.worker-5VwYNJVM.js',
+    'local-reader-CPpm0m83.css',
+    'KaTeX_Main-Regular-B22Nviop.woff2',
   ]) {
     const bundled = native.localAsset(
       {
-        getRequestUrl: () => 'https://codesip-local.invalid/' + asset,
+        getRequestUrl: () => 'https://codesip-local.invalid/assets/' + asset,
         getRequestMethod: () => 'GET',
       },
       context,
     );
     assert.equal(bundled.code, 200, asset);
-    assert.equal(paths.at(-1), 'local-reader/' + asset);
+    assert.equal(paths.at(-1), 'app/assets/' + asset);
   }
+  const appEntry = native.localAsset(
+    { getRequestUrl: () => 'https://codesip-local.invalid/index.html', getRequestMethod: () => 'GET' },
+    context,
+  );
+  assert.equal(appEntry.code, 200);
+  const appPolicy = appEntry.headers.find(
+    (h: { headerKey: string }) => h.headerKey === 'Content-Security-Policy',
+  ).headerValue;
+  assert.match(appPolicy, /frame-src 'self'/);
+  assert.match(appPolicy, /script-src 'self'/);
+  assert.equal(paths.at(-1), 'app/index.html');
+  const sandboxEntry = native.localAsset(
+    {
+      getRequestUrl: () => 'https://codesip-local.invalid/widget-sandbox.html',
+      getRequestMethod: () => 'GET',
+    },
+    context,
+  );
+  assert.equal(sandboxEntry.code, 200);
+  const sandboxPolicy = sandboxEntry.headers.find(
+    (h: { headerKey: string }) => h.headerKey === 'Content-Security-Policy',
+  ).headerValue;
+  assert.match(sandboxPolicy, /default-src 'none'/);
+  assert.match(sandboxPolicy, /script-src 'unsafe-inline'/);
+  assert.match(sandboxPolicy, /frame-ancestors 'self'/);
+  assert.equal(paths.at(-1), 'app/widget-sandbox.html');
+  const external = native.localAsset(
+    { getRequestUrl: () => 'https://server.example/api/status', getRequestMethod: () => 'GET' },
+    context,
+    true,
+  );
+  assert.equal(external, null);
 });
 
-test('cloud share handles near-limit text and reports native failure without leaking to other frames', async () => {
+test('app share handles near-limit text and reports native failure without leaking to other frames', async () => {
   reset();
-  const cloud = bridge(origin);
+  const sharedApp = appBridge();
   const data = Buffer.alloc(MAX_TEXT_BYTES, 65).toString('base64');
-  assert.equal(cloud.api.shareText(JSON.stringify({ name: '正文.md', data })), true);
+  assert.equal(sharedApp.api.shareText(JSON.stringify({ name: '正文.md', data })), true);
   for (let i = 0; i < 80 && !shared; i++) await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(Buffer.concat(writes).length, MAX_TEXT_BYTES);
   dismiss!();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  cloud.page.frame = origin + 'api/libraries/attacker/file';
-  assert.equal(cloud.api.shareText(JSON.stringify({ name: '正文.md', data })), false);
+  sharedApp.page.frame = app + 'api/libraries/attacker/file';
+  assert.equal(sharedApp.api.shareText(JSON.stringify({ name: '正文.md', data })), false);
 });
 
 test('share transport stops after account cancellation and surfaces native asynchronous failure', async (t) => {
@@ -525,7 +576,7 @@ test('native receipt notifications carry no document data and unsubscribe cleanl
     assert.ok(states[1].file?.id);
     assert.equal(bridge().api.openLibrary(states[1].file!.id), true);
     assert.equal(states.length, 3);
-    assert.ok(bridge(origin).api.pendingImport());
+    assert.ok(appBridge().api.pendingImport());
     await native.fileInbox.receive({ ...fixture('拒绝.md'), flags: 0 });
     assert.ok(states.at(-1)?.error);
     assert.ok(calls.every((args) => args.length === 0));

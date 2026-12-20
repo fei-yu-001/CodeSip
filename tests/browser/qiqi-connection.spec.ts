@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Page } from './fixtures';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 
 const origin = 'http://127.0.0.1:4319';
@@ -6,7 +6,7 @@ const secret = 'synthetic-direct-client-key';
 const model = 'synthetic-direct-model';
 const question = 'SYNTHETIC_DIRECT_NETWORK_QUESTION';
 const answer = '这条回答通过真实的跨域连接返回。';
-const chat = (page: Page) => page.getByRole('dialog', { name: '七七', exact: true });
+const chat = (page: Page) => page.getByRole('dialog', { name: '阅读助手', exact: true });
 type Gateway = {
   baseUrl: string;
   calls: { path: string; headers: IncomingHttpHeaders; body: Record<string, any> }[];
@@ -80,11 +80,11 @@ async function configure(page: Page, gateway: Gateway, legacyPolicy = false) {
   expect(response?.headers()['content-security-policy']).toContain(
     legacyPolicy ? "connect-src 'self';" : "connect-src 'self' https:",
   );
-  await page.getByRole('button', { name: '打开七七', exact: true }).click();
+  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
   const dialog = chat(page);
-  await dialog.getByRole('button', { name: '七七 API 设置' }).click();
+  await dialog.getByRole('button', { name: '阅读助手 API 设置' }).click();
   await dialog.getByRole('textbox', { name: 'API 地址', exact: true }).fill(gateway.baseUrl);
-  await dialog.getByRole('textbox', { name: '模型', exact: true }).fill(model);
+  await dialog.getByRole('combobox', { name: '模型', exact: true }).fill(model);
   await dialog.getByLabel('API Key', { exact: true }).fill(secret);
   return dialog;
 }
@@ -104,7 +104,7 @@ for (const width of [373, 412, 1440]) {
     });
     const dialog = await configure(page, gateway);
     await dialog.getByRole('button', { name: '保存 API 设置' }).click();
-    await expect(dialog.getByRole('textbox', { name: '给七七的消息' })).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: '给阅读助手的消息' })).toBeVisible();
     expect(gateway.calls).toHaveLength(0);
     expect(
       await page.evaluate(
@@ -116,7 +116,7 @@ for (const width of [373, 412, 1440]) {
         secret,
       ),
     ).toBe(false);
-    await dialog.getByRole('textbox', { name: '给七七的消息' }).fill(question);
+    await dialog.getByRole('textbox', { name: '给阅读助手的消息' }).fill(question);
     await dialog.getByRole('button', { name: '发送', exact: true }).click();
     await expect(dialog.getByText(answer, { exact: true })).toBeVisible();
     await expect(dialog.getByRole('button', { name: '停止生成' })).toHaveCount(0);
@@ -125,7 +125,7 @@ for (const width of [373, 412, 1440]) {
     const call = gateway.calls[0];
     expect(call.body.model).toBe(model);
     expect(call.body.messages).toContainEqual({ role: 'user', content: question });
-    expect(call.body.tools).toBeUndefined();
+    expect(call.body.tools?.map((tool: any) => tool.function?.name)).toContain('list_libraries');
     expect(call.headers.authorization).toBe(`Bearer ${secret}`);
     expect(call.headers.origin).toBe(origin);
     expect(call.headers.cookie).toBeUndefined();
@@ -153,7 +153,7 @@ test('the old page policy prevents the real agent request from reaching its API'
     policy.content = "connect-src 'self'";
     document.head.appendChild(policy);
   });
-  await dialog.getByRole('textbox', { name: '给七七的消息' }).fill(question);
+  await dialog.getByRole('textbox', { name: '给阅读助手的消息' }).fill(question);
   await dialog.getByRole('button', { name: '发送', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('连接失败');
   expect(gateway.preflights).toBe(0);
@@ -178,12 +178,14 @@ test('updating a cached old policy restores the agent connection and keeps local
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await page.reload();
     expect(await version()).toBe(oldVersion);
-    await page.getByRole('button', { name: '打开七七', exact: true }).click();
-    await dialog.getByRole('textbox', { name: '给七七的消息' }).fill(question);
+    await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+    await dialog.getByRole('textbox', { name: '给阅读助手的消息' }).fill(question);
     await dialog.getByRole('button', { name: '发送', exact: true }).click();
     await expect(dialog.getByRole('alert')).toContainText('连接失败');
     expect(gateway.calls).toHaveLength(0);
-    await dialog.getByRole('button', { name: '关闭七七' }).click();
+    const closeDialog = dialog.getByRole('button', { name: '关闭阅读助手' });
+    if (await closeDialog.isVisible()) await closeDialog.click();
+    else await page.locator('.mobile-nav').getByRole('button', { name: '代码项目', exact: true }).click();
     await page.request.post('/__test/update-control', { headers: { origin }, data: {} });
     await page.evaluate(() => window.dispatchEvent(new Event('codesip:check-update')));
     await expect(page.getByRole('dialog', { name: '新版已准备好' })).toBeVisible();
@@ -192,9 +194,9 @@ test('updating a cached old policy restores the agent connection and keeps local
       .getByRole('button', { name: '重载更新', exact: true })
       .click();
     await expect.poll(version).toBe(baseVersion);
-    await page.getByRole('button', { name: '打开七七', exact: true }).click();
+    await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
     await expect(dialog.getByText(question, { exact: true })).toBeVisible();
-    await dialog.getByRole('button', { name: '七七 API 设置' }).click();
+    await dialog.getByRole('button', { name: '阅读助手 API 设置' }).click();
     await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue(secret);
     await dialog.getByRole('button', { name: '返回对话' }).click();
     await dialog.getByRole('button', { name: '重试回答', exact: true }).click();

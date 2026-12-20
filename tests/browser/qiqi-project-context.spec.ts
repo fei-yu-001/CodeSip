@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { readFile } from 'node:fs/promises';
 import { zipSync, strToU8 } from 'fflate';
 const origin = 'http://127.0.0.1:4319';
@@ -8,7 +8,7 @@ const headers = {
   'access-control-allow-headers': 'authorization, content-type',
   'access-control-allow-methods': 'POST, OPTIONS',
 };
-const chat = (page: Page) => page.getByRole('dialog', { name: '七七', exact: true });
+const chat = (page: Page) => page.getByRole('dialog', { name: '阅读助手', exact: true });
 const reader = (page: Page) => page.locator('.reader-panel:not([hidden])');
 let libraryId = '',
   otherLibraryId = '',
@@ -69,7 +69,7 @@ test.afterEach(async ({ page }) => {
   otherLibraryId = '';
 });
 async function send(page: Page, text: string) {
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill(text);
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill(text);
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
 }
 async function open(page: Page) {
@@ -80,7 +80,7 @@ async function open(page: Page) {
     'content',
     /name="codesip-version" content="([^"]+)"/.exec(built)![1],
   );
-  await page.getByRole('button', { name: '打开七七', exact: true }).click();
+  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
 }
 for (const width of [373, 412, 1440]) {
   test(`automatic file context, related code and follow-ups at ${width}px`, async ({
@@ -142,7 +142,7 @@ for (const width of [373, 412, 1440]) {
     await expect(chat(page).locator('.qiqi-answer').last()).toContainText('调用关系');
     expect(requests).toHaveLength(8);
     expect(requests[4].messages.at(-1).content).toContain('README.md');
-    await chat(page).getByRole('button', { name: '收起七七', exact: true }).click();
+    await chat(page).getByRole('button', { name: '收起阅读助手', exact: true }).click();
     await expect(chat(page)).toBeHidden();
     await reader(page)
       .locator('article.markdown')
@@ -156,9 +156,9 @@ for (const width of [373, 412, 1440]) {
           .evaluate((el) => el.scrollTop),
       )
       .toBeGreaterThan(0);
-    await page.getByRole('button', { name: '展开七七', exact: true }).click();
+    await page.getByRole('button', { name: '展开阅读助手', exact: true }).click();
     await expect(chat(page)).toBeVisible();
-    await chat(page).getByRole('button', { name: '关闭七七', exact: true }).click();
+    await chat(page).getByRole('button', { name: '关闭阅读助手', exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
@@ -183,17 +183,20 @@ test('changing projects or active tabs does not forward another project or a hid
   await open(page);
   await send(page, 'PROJECT_ONE_QUESTION');
   await expect(chat(page).locator('.qiqi-answer').last()).toContainText('收到');
-  await chat(page).getByRole('button', { name: '关闭七七' }).click();
+  await chat(page).getByRole('button', { name: '关闭阅读助手' }).click();
+  // A direct hash change bypasses the app's overlay-aware navigation.
+  await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   await page.evaluate((id) => {
     location.hash = `code/${id}?file=src/Controller.java`;
   }, libraryId);
   await expect(reader(page).locator('.cm-content')).toBeVisible();
-  await page.getByRole('button', { name: '打开七七', exact: true }).click();
+  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
   await expect(chat(page).locator('.qiqi-pending-context')).toContainText('src/Controller.java');
   await send(page, '这个类呢？');
   await expect(chat(page).locator('.qiqi-answer').last()).toContainText('收到');
   expect(requests[1].messages.at(-1).content).toContain('src/Controller.java');
-  await chat(page).getByRole('button', { name: '关闭七七' }).click();
+  await chat(page).getByRole('button', { name: '关闭阅读助手' }).click();
+  await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   const imported = await page.request.post('/api/import?kind=code&name=Other-project', {
     headers: { origin },
     multipart: {
@@ -212,7 +215,7 @@ test('changing projects or active tabs does not forward another project or a hid
     location.hash = `code/${id}?file=second.ts`;
   }, otherLibraryId);
   await expect(reader(page).locator('.cm-content')).toContainText('PROJECT_TWO_ENTRY');
-  await page.getByRole('button', { name: '打开七七', exact: true }).click();
+  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
   await send(page, '解释当前项目');
   await expect(chat(page).locator('.qiqi-answer').last()).toContainText('收到');
   expect(requests).toHaveLength(3);

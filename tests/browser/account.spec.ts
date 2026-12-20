@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 const origin = 'http://127.0.0.1:4319';
 const username = 'browser';
 const password = 'browser-test-password';
@@ -36,6 +36,39 @@ async function cache(page: Page, key: string) {
     }
   }, key);
 }
+async function openLogin(page: Page) {
+  await page.getByRole('button', { name: '账号与退出', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: '当前账号', exact: true })
+    .getByRole('button', { name: '连接同步服务器', exact: true })
+    .click();
+  await page.getByRole('button', { name: '检查服务器地址', exact: true }).click();
+  await expect(page.getByRole('button', { name: '登录并同步', exact: true })).toBeEnabled();
+}
+async function submitLogin(page: Page, secret = password) {
+  await page.getByLabel('账号', { exact: true }).fill(username);
+  await page.getByLabel('密码', { exact: true }).fill(secret);
+  await page.getByRole('button', { name: '登录并同步', exact: true }).click();
+}
+/** Logout and expiry land in the local-first space. The top-bar button exists at every width. */
+async function expectLocalSpace(page: Page) {
+  await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toHaveAttribute(
+    'title',
+    /当前空间：本机/,
+  );
+}
+async function expectCloudAccount(page: Page) {
+  await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toHaveAttribute(
+    'title',
+    new RegExp(`当前空间：${username}`),
+  );
+}
+async function cloudLogin(page: Page) {
+  await openLogin(page);
+  await submitLogin(page);
+  await expectCloudAccount(page);
+}
+
 for (const width of [373, 412, 1440]) {
   test(`password login, cached offline account and logout without OAuth at ${width}`, async ({
     page,
@@ -59,13 +92,13 @@ for (const width of [373, 412, 1440]) {
       });
     });
     await page.goto('/');
-    await page.getByLabel('账号', { exact: true }).fill(username);
-    await page.getByLabel('密码', { exact: true }).fill('wrong');
-    await page.getByRole('button', { name: '进入 CodeSip', exact: true }).click();
+    await expectLocalSpace(page);
+    await openLogin(page);
+    await submitLogin(page, 'wrong');
     await expect(page.getByText('账号或密码不正确', { exact: true })).toBeVisible();
     await page.getByLabel('密码', { exact: true }).fill(password);
-    await page.getByRole('button', { name: '进入 CodeSip', exact: true }).click();
-    await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '登录并同步', exact: true }).click();
+    await expectCloudAccount(page);
     await expect.poll(() => cache(page, 'profile')).toEqual(user);
     await expect.poll(() => cache(page, `${user.id}:libraries`)).toBeDefined();
     await page.evaluate(async () => {
@@ -83,7 +116,7 @@ for (const width of [373, 412, 1440]) {
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
     await context.setOffline(false);
-    await expect(dialog).toContainText('已连接 CodeSip 服务');
+    await expect(dialog).toContainText('已连接同步服务器');
     await page.evaluate(() => history.back());
     await expect(dialog).toHaveCount(0);
     await page.getByRole('button', { name: '账号与退出', exact: true }).click();
@@ -113,7 +146,7 @@ for (const width of [373, 412, 1440]) {
     } finally {
       release();
     }
-    await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
+    await expectLocalSpace(page);
     expect(logouts).toBe(1);
     expect(await cache(page, 'profile')).toBeUndefined();
     expect(
@@ -132,7 +165,7 @@ test('expired password sessions retain unsynced drafts while removing the cached
 }) => {
   const user = await prepare(page);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
+  await expectCloudAccount(page);
   await expect.poll(() => cache(page, `${user.id}:libraries`)).toBeDefined();
   await page.evaluate(async (key) => {
     localStorage.setItem('codesip:annotations:synthetic-expiry', 'unsynced annotation');
@@ -152,8 +185,9 @@ test('expired password sessions retain unsynced drafts while removing the cached
     route.fulfill({ status: 401, json: { error: 'Session expired' } }),
   );
   await page.reload();
-  await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
-  expect(await cache(page, 'profile')).toBeUndefined();
+  await expectLocalSpace(page);
+  await expect(page.locator('.toast')).toContainText('登录已过期');
+  await expect.poll(() => cache(page, 'profile')).toBeUndefined();
   expect(
     await page.evaluate(() => [
       localStorage.getItem('codesip:annotations:synthetic-expiry'),
@@ -180,9 +214,9 @@ for (const width of [373, 412, 1440]) {
     await context.setOffline(true);
     await expect(dialog).toContainText('离线模式');
     await dialog.getByRole('button', { name: '退出登录', exact: true }).click();
-    await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
+    await expectLocalSpace(page);
     await page.reload();
-    await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
+    await expectLocalSpace(page);
     await context.setOffline(false);
     // Offline logout cannot revoke the HTTP-only cookie; local intent wins on startup.
     expect((await page.request.get('/api/session')).status()).toBe(200);
@@ -192,14 +226,10 @@ for (const width of [373, 412, 1440]) {
         privateReads.push(request.url());
     });
     await page.reload();
-    await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
-    await expect(page.locator('.app')).toHaveCount(0);
+    await expectLocalSpace(page);
     expect(privateReads).toEqual([]);
     expect(await cache(page, 'profile')).toBeUndefined();
-    await page.getByLabel('账号', { exact: true }).fill(username);
-    await page.getByLabel('密码', { exact: true }).fill(password);
-    await page.getByRole('button', { name: '进入 CodeSip', exact: true }).click();
-    await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
+    await cloudLogin(page);
   });
 }
 
@@ -218,7 +248,8 @@ for (const failure of ['cache-clear', 'one-local-key'] as const) {
       localStorage.setItem('codesip:document:synthetic-cleanup', 'synthetic edit');
       localStorage.setItem('unrelated-app', 'must stay');
       if (failure === 'cache-clear') {
-        IDBObjectStore.prototype.clear = function () {
+        // Cleanup enumerates entries with a cursor; failing synchronously rejects the clearing step.
+        IDBObjectStore.prototype.openCursor = function () {
           throw new DOMException('Synthetic clear failure', 'UnknownError');
         };
       } else {
@@ -234,7 +265,7 @@ for (const failure of ['cache-clear', 'one-local-key'] as const) {
       .getByRole('dialog', { name: '当前账号' })
       .getByRole('button', { name: '退出登录', exact: true })
       .click();
-    await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
+    await expectLocalSpace(page);
     await expect(page.getByRole('alert')).toContainText('部分本机数据未能清除');
     expect(await cache(page, 'profile')).toBeUndefined();
     expect(
@@ -248,12 +279,9 @@ for (const failure of ['cache-clear', 'one-local-key'] as const) {
     // Even an independent server session must not override the local logout marker.
     await prepare(page);
     await page.reload();
-    await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
+    await expectLocalSpace(page);
     await expect(page.getByRole('alert')).toContainText('部分本机数据未能清除');
-    await page.getByLabel('账号', { exact: true }).fill(username);
-    await page.getByLabel('密码', { exact: true }).fill(password);
-    await page.getByRole('button', { name: '进入 CodeSip', exact: true }).click();
-    await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
+    await cloudLogin(page);
     expect(await page.evaluate(() => localStorage.getItem('codesip:synthetic-stuck'))).toBeNull();
     expect(await page.evaluate(() => localStorage.getItem('codesip:session-ended'))).toBeNull();
   });
@@ -267,7 +295,8 @@ test('failed login persistence rolls back removal of the logout marker', async (
     .getByRole('dialog', { name: '当前账号' })
     .getByRole('button', { name: '退出登录', exact: true })
     .click();
-  await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
+  await expectLocalSpace(page);
+  await openLogin(page);
   await page.evaluate(() => {
     // Exercise the IndexedDB fallback even if localStorage has been evicted.
     localStorage.removeItem('codesip:session-ended');
@@ -277,15 +306,12 @@ test('failed login persistence rolls back removal of the logout marker', async (
       return put.call(this, value, key);
     };
   });
-  await page.getByLabel('账号', { exact: true }).fill(username);
-  await page.getByLabel('密码', { exact: true }).fill(password);
-  await page.getByRole('button', { name: '进入 CodeSip', exact: true }).click();
+  await submitLogin(page);
   await expect(page.locator('.toast')).toContainText('无法保存本机登录状态');
   expect(await cache(page, 'codesip:session-ended')).toBe('closed');
   expect(await cache(page, 'profile')).toBeUndefined();
   await page.reload();
-  await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
-  await expect(page.locator('.app')).toHaveCount(0);
+  await expectLocalSpace(page);
 });
 
 test('expired-session cleanup errors retain drafts through a manual login retry', async ({
@@ -293,12 +319,12 @@ test('expired-session cleanup errors retain drafts through a manual login retry'
 }) => {
   const user = await prepare(page);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
+  await expectCloudAccount(page);
   await expect.poll(() => cache(page, `${user.id}:libraries`)).toBeDefined();
   await page.evaluate(() => {
     localStorage.setItem('codesip:annotations:synthetic-expiry-retry', 'unsynced annotation');
     localStorage.setItem('codesip:document:synthetic-expiry-retry', 'unsynced edit');
-    IDBObjectStore.prototype.clear = function () {
+    IDBObjectStore.prototype.openCursor = function () {
       throw new DOMException('Synthetic clear failure', 'UnknownError');
     };
   });
@@ -308,15 +334,12 @@ test('expired-session cleanup errors retain drafts through a manual login retry'
     route.fulfill({ status: 401, json: { error: 'expired' } }),
   );
   await page.getByRole('button', { name: '同步', exact: true }).click();
-  await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
+  await expectLocalSpace(page);
   await expect(page.getByRole('alert')).toContainText('部分本机数据未能清除');
   expect(errors).toEqual([]);
   await page.unroute('**/api/session');
   await page.reload();
-  await page.getByLabel('账号', { exact: true }).fill(username);
-  await page.getByLabel('密码', { exact: true }).fill(password);
-  await page.getByRole('button', { name: '进入 CodeSip', exact: true }).click();
-  await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
+  await cloudLogin(page);
   expect(
     await page.evaluate(() => [
       localStorage.getItem('codesip:annotations:synthetic-expiry-retry'),
@@ -344,20 +367,17 @@ test('a surviving cached profile is ignored when IndexedDB cleanup is unavailabl
     .getByRole('dialog', { name: '当前账号' })
     .getByRole('button', { name: '退出登录', exact: true })
     .click();
-  await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
+  await expectLocalSpace(page);
   await expect(page.getByRole('alert')).toContainText('部分本机数据未能清除');
   expect(await cache(page, 'profile')).toEqual(user);
   expect(
     await page.evaluate(() => localStorage.getItem('codesip:document:synthetic-blocked-cache')),
   ).toBeNull();
   await page.reload();
-  await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
-  await expect(page.locator('.app')).toHaveCount(0);
+  // The stale cached profile must not be restored as the active identity.
+  await expectLocalSpace(page);
   // An explicit login retries cleanup and replaces the old identity only after storage recovers.
-  await page.getByLabel('账号', { exact: true }).fill(username);
-  await page.getByLabel('密码', { exact: true }).fill(password);
-  await page.getByRole('button', { name: '进入 CodeSip', exact: true }).click();
-  await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
+  await cloudLogin(page);
 });
 
 test('the IndexedDB logout marker also works when localStorage cannot accept a new key', async ({
@@ -379,13 +399,13 @@ test('the IndexedDB logout marker also works when localStorage cannot accept a n
   const dialog = page.getByRole('dialog', { name: '当前账号' });
   await expect(dialog).toContainText('离线模式');
   await dialog.getByRole('button', { name: '退出登录', exact: true }).click();
-  await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
+  await expectLocalSpace(page);
   expect(await page.evaluate(() => localStorage.getItem('codesip:session-ended'))).toBeNull();
   expect(await cache(page, 'codesip:session-ended')).toBe('closed');
   await context.setOffline(false);
   expect((await page.request.get('/api/session')).status()).toBe(200);
   await page.reload();
-  await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
+  await expectLocalSpace(page);
 });
 
 test('unreadable login storage never turns a normal login into deletion of unsynced drafts', async ({
@@ -393,7 +413,7 @@ test('unreadable login storage never turns a normal login into deletion of unsyn
 }) => {
   const user = await prepare(page);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
+  await expectCloudAccount(page);
   await page.evaluate(() =>
     localStorage.setItem('codesip:document:synthetic-read-error', 'unsynced edit'),
   );
@@ -411,10 +431,11 @@ test('unreadable login storage never turns a normal login into deletion of unsyn
     if (request.url().includes('/api/auth/login')) writes.push(request.url());
   });
   await page.reload();
+  await expectLocalSpace(page);
+  // Assert before checking the server: a successful server check clears this warning.
   await expect(page.getByRole('alert')).toContainText('无法读取本机登录状态');
-  await page.getByLabel('账号', { exact: true }).fill(username);
-  await page.getByLabel('密码', { exact: true }).fill(password);
-  await page.getByRole('button', { name: '进入 CodeSip', exact: true }).click();
+  await openLogin(page);
+  await submitLogin(page);
   await expect(page.locator('.toast')).toContainText('无法读取本机登录状态');
   expect(
     await page.evaluate(() => localStorage.getItem('codesip:document:synthetic-read-error')),
@@ -424,8 +445,8 @@ test('unreadable login storage never turns a normal login into deletion of unsyn
   await page.evaluate(() => {
     (window as any).__unreadableSessionMarker = false;
   });
-  await page.getByRole('button', { name: '进入 CodeSip', exact: true }).click();
-  await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '登录并同步', exact: true }).click();
+  await expectCloudAccount(page);
   expect(
     await page.evaluate(() => localStorage.getItem('codesip:document:synthetic-read-error')),
   ).toBe('unsynced edit');

@@ -1,8 +1,8 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 import { readFile } from 'node:fs/promises';
 const origin = 'http://127.0.0.1:4319';
-const paragraph = '长按选择这里的文字，然后添加批注或询问七七，阅读位置应该保持。';
+const paragraph = '长按选择这里的文字，然后添加批注或询问阅读助手，阅读位置应该保持。';
 const markdown = '# 选段操作\n\n' + paragraph + '\n\n' + '用于测试滚动的后续段落。\n\n'.repeat(100);
 const code =
   'export function explain() {\n  const selected = "SOURCE_SELECTED";\n  return selected;\n}\n' +
@@ -11,7 +11,7 @@ let libraryId = '',
   userId = '';
 const reader = (page: Page) => page.locator('.reader-panel:not([hidden])');
 const toolbar = (page: Page) => page.getByRole('toolbar', { name: '选中文字操作' });
-const chat = (page: Page) => page.getByRole('dialog', { name: '七七', exact: true });
+const chat = (page: Page) => page.getByRole('dialog', { name: '阅读助手', exact: true });
 test.beforeEach(async ({ page }) => {
   const setup = (await (await page.request.get('/api/status')).json()).needsSetup;
   const login = await page.request.post(setup ? '/api/auth/setup' : '/api/auth/login', {
@@ -142,7 +142,7 @@ for (const width of [373, 412, 1440]) {
         selected.addRange(range);
       });
     await expect(toolbar(page)).toBeVisible();
-    const ask = toolbar(page).getByRole('button', { name: '询问七七所选内容' });
+    const ask = toolbar(page).getByRole('button', { name: '询问阅读助手所选内容' });
     if (width < 760) await ask.tap();
     else await ask.click();
     await expect(chat(page)).toHaveAttribute('aria-modal', 'false');
@@ -150,13 +150,13 @@ for (const width of [373, 412, 1440]) {
       code.split('\n').slice(1, 3).join('\n'),
     );
     expect(requests).toHaveLength(0);
-    await chat(page).getByRole('button', { name: '七七 API 设置' }).click();
+    await chat(page).getByRole('button', { name: '阅读助手 API 设置' }).click();
     await chat(page)
       .getByRole('textbox', { name: 'API 地址', exact: true })
       .fill('https://selection.example/v1');
-    await chat(page).getByRole('textbox', { name: '模型', exact: true }).fill('synthetic-model');
+    await chat(page).getByRole('combobox', { name: '模型', exact: true }).fill('synthetic-model');
     await chat(page).getByRole('button', { name: '保存 API 设置' }).click();
-    await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('请解释所选两行');
+    await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('请解释所选两行');
     await chat(page).getByRole('button', { name: '发送', exact: true }).click();
     await expect(chat(page).locator('.qiqi-answer')).toContainText('这是对所选两行的解释');
     expect(requests).toHaveLength(1);

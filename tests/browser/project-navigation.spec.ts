@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { strToU8, zipSync } from 'fflate';
 import type { Library, Manifest, User } from '../../shared/types';
 

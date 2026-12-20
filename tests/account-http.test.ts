@@ -89,7 +89,7 @@ for (const legacy of [false, true])
     assert.equal(login.status, 200);
     assert.deepEqual((await login.json()).user, user);
     const cookie = login.headers.getSetCookie()[0];
-    for (const flag of ['HttpOnly', 'Secure', 'SameSite=Strict']) assert.ok(cookie.includes(flag));
+    for (const flag of ['HttpOnly', 'Secure', 'SameSite=None']) assert.ok(cookie.includes(flag));
     const session = cookie.split(';')[0];
     assert.equal((await fetch(url + '/api/session', { headers: { cookie: session } })).status, 200);
     assert.equal((await post('auth/logout', {}, { cookie: session })).status, 200);

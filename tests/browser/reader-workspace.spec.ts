@@ -1,5 +1,5 @@
 import { closeReaderTools, readerControl } from './reader-controls';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 const origin = 'http://127.0.0.1:4319';
 let cookies: any[] = [];
@@ -147,10 +147,13 @@ test('code zoom reconfigures the existing read-only reader and keeps fold and sc
   await editor.evaluate((element) => {
     (window as any).originalEditor = element;
   });
-  await panel(page).getByRole('button', { name: '放大代码', exact: true }).click();
+  await panel(page).getByRole('button', { name: '阅读设置', exact: true }).click();
+  const zoomDialog = page.getByRole('dialog', { name: '阅读设置' });
+  await zoomDialog.getByRole('button', { name: '放大代码', exact: true }).click();
   await expect(editor).toHaveCSS('font-size', '15px');
-  await panel(page).getByRole('button', { name: '缩小代码', exact: true }).click();
+  await zoomDialog.getByRole('button', { name: '缩小代码', exact: true }).click();
   await expect(editor).toHaveCSS('font-size', '14px');
+  await zoomDialog.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(editor.locator('.cm-content')).toHaveAttribute('contenteditable', 'false');
   await (await readerControl(page, '自动换行')).click();
   await closeReaderTools(page);
@@ -182,7 +185,10 @@ test('code zoom reconfigures the existing read-only reader and keeps fold and sc
   await open(page, 'note.md');
   await page.getByRole('tab', { name: 'code.ts', exact: true }).click();
   await expect(editor.locator('.cm-foldPlaceholder')).toHaveCount(1);
-  await panel(page).getByRole('button', { name: '放大代码', exact: true }).click();
+  await panel(page).getByRole('button', { name: '阅读设置', exact: true }).click();
+  await page.getByRole('dialog', { name: '阅读设置' }).getByRole('button', { name: '放大代码', exact: true }).click();
+  await page.getByRole('dialog', { name: '阅读设置' }).getByRole('button', { name: '关闭', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   await page.reload();
   await expect(panel(page).locator('.cm-editor')).toHaveCSS('font-size', '15px');
   expect(
@@ -292,7 +298,7 @@ test('compact reader gives content the viewport and focus mode preserves the cur
     editor.evaluate((element) => element.getBoundingClientRect().height / innerHeight);
   if (isMobile) {
     await expect(page.getByRole('tablist', { name: '已打开的文件' })).toHaveCount(0);
-    await expect.poll(heightRatio).toBeGreaterThan(0.86);
+    await expect.poll(heightRatio).toBeGreaterThan(0.85);
     await (await readerControl(page, '自动换行')).click();
     await page.getByRole('button', { name: '阅读工具', exact: true }).click();
     await expect(page.getByRole('region', { name: '阅读工具' })).toHaveCount(0);

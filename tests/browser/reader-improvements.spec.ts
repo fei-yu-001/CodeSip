@@ -1,3 +1,4 @@
+import { cleanupLibraries } from './library-cleanup';
 import { closeReaderTools, readerControl } from './reader-controls';
 import {
   test,
@@ -5,7 +6,7 @@ import {
   type Page,
   type BrowserContext,
   type APIRequestContext,
-} from '@playwright/test';
+} from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 
 async function syncNow(page: Page) {
@@ -90,6 +91,10 @@ test('annotations persist offline, edit and delete, and save errors keep the dra
     '刷新后仍然保留',
   );
   await page.locator('.reader-panel:not([hidden]) .annotation-pill').click();
+  await page
+    .getByRole('dialog', { name: '编辑批注' })
+    .getByRole('button', { name: '编辑', exact: true })
+    .click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('修改后的批注');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await syncNow(page);
@@ -248,10 +253,16 @@ test('themes stay synchronized across notes, home and reload', async ({ page }, 
   await expect(page).toHaveURL(/#notes$/);
   await expect(page.getByRole('heading', { name: '学习笔记', exact: true })).toBeVisible();
   if (info.project.name === 'mobile') {
-    await page.locator('.topbar').getByRole('button', { name: '切换明暗主题' }).click();
-    await expect(page.locator('.theme-drawer-item.active')).toContainText('松烟暖灰');
-    await page.locator('.theme-drawer-item').filter({ hasText: '羊皮纸棕' }).click();
+    await page.locator('.topbar').getByRole('button', { name: '系统设置', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: '系统设置', exact: true });
+    await settings.getByRole('button', { name: /外观主题/ }).click();
+    await expect(settings.getByRole('button', { name: '深色', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await settings.getByRole('button', { name: '羊皮纸', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'sepia-parchment');
+    await page.keyboard.press('Escape');
     await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   }
   await open(page, lib, 'note.md');
@@ -421,15 +432,24 @@ test('session expiry keeps user annotation drafts and active logout clears them 
   await page.reload();
   await expect(page.locator('.reader-panel:not([hidden]) .markdown-content')).toBeVisible();
   await syncNow(page);
-  await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
+  const connect = page.getByRole('button', { name: '账号与退出' }).filter({ hasText: '连接' }).first();
+  await expect(connect).toBeVisible();
   const drafts = () =>
     page.evaluate(() =>
       Object.keys(localStorage).filter((key) => key.startsWith('codesip:annotations:v2:')),
     );
   expect((await drafts()).length).toBeGreaterThan(0);
+  await connect.click();
+  await page
+    .getByRole('dialog', { name: '当前账号' })
+    .getByRole('button', { name: '连接同步服务器', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
+  await page.getByRole('button', { name: '检查服务器地址', exact: true }).click();
+  await expect(page.getByRole('button', { name: '登录并同步', exact: true })).toBeEnabled();
   await page.getByLabel('账号', { exact: true }).fill('browser');
   await page.getByLabel('密码', { exact: true }).fill('browser-test-password');
-  await page.getByRole('button', { name: '进入 CodeSip', exact: true }).click();
+  await page.getByRole('button', { name: '登录并同步', exact: true }).click();
   await expect(await readerControl(page, '账号与退出')).toBeVisible();
   await open(page, lib, 'note.md');
   await expect(page.locator('.annotation-pill.status-pending')).toContainText('自动过期不能丢失');
@@ -437,7 +457,9 @@ test('session expiry keeps user annotation drafts and active logout clears them 
   const dialog = page.getByRole('dialog', { name: '当前账号' });
   await expect(dialog).toContainText('本机离线副本和未同步草稿会清除');
   await dialog.getByRole('button', { name: '退出登录' }).click();
-  await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: '账号与退出' }).filter({ hasText: '连接' }).first(),
+  ).toBeVisible();
   expect(await drafts()).toEqual([]);
 });
 
@@ -506,6 +528,10 @@ test('server annotations reach a new device, failed saves stay local and open-ed
     await (await readerControl(page, '同步')).click();
     await closeReaderTools(page);
     await page.locator('.reader-panel:not([hidden]) .annotation-pill').click();
+    await page
+      .getByRole('dialog', { name: '编辑批注' })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click();
     await page.getByRole('textbox', { name: '批注内容' }).fill('编辑器里尚未提交的本机草稿');
     const existing = (await list())[0];
     const update = await device.request.put(`${apiPath}/${existing.id}`, {
@@ -553,3 +579,5 @@ test('server annotations reach a new device, failed saves stay local and open-ed
     await device.close();
   }
 });
+
+cleanupLibraries(test);

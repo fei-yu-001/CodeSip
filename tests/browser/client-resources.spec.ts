@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 const origin = 'http://127.0.0.1:4319';
 const output = '.local/client-resources-20261203';

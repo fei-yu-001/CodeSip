@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { readFile } from 'node:fs/promises';
 import { zipSync, strToU8 } from 'fflate';
 
@@ -8,7 +8,7 @@ const code = Array.from(
   { length: 180 },
   (_, i) => `export const value${String(i).padStart(3, '0')} = ${i};`,
 ).join('\n');
-const chat = (page: Page) => page.getByRole('dialog', { name: '七七', exact: true });
+const chat = (page: Page) => page.getByRole('dialog', { name: '阅读助手', exact: true });
 const reader = (page: Page) => page.locator('.reader-panel:not([hidden])');
 const headers = {
   'access-control-allow-origin': '*',
@@ -107,7 +107,7 @@ async function attachVisibleLine(page: Page) {
     y: (await line.boundingBox())!.y,
     scroll: await scroller.evaluate((el) => el.scrollTop),
   };
-  await reader(page).getByRole('button', { name: '选段问七七' }).click();
+  await reader(page).getByRole('button', { name: '选段问阅读助手' }).click();
   await expect(chat(page)).toHaveAttribute('aria-modal', 'false');
   await expect(chat(page).locator('.qiqi-pending-context')).toContainText('source.ts');
   return selected;
@@ -117,8 +117,20 @@ async function sourceScroll(page: Page) {
     .locator('.cm-scroller')
     .evaluate((el) => el.scrollTop);
 }
+// Inline strips change the content height, so the stable expectation is the
+// source row at the top of the viewport, not a raw scroll offset.
+async function topSourceLine(page: Page) {
+  return reader(page)
+    .locator('.cm-line')
+    .evaluateAll((lines) => {
+      const scroller = lines[0]?.closest('.cm-scroller');
+      if (!scroller) return '';
+      const top = scroller.getBoundingClientRect().top + 4;
+      return lines.find((line) => line.getBoundingClientRect().bottom > top)?.textContent || '';
+    });
+}
 async function send(page: Page, text: string) {
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill(text);
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill(text);
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
 }
 for (const width of [373, 412, 1440]) {
@@ -160,7 +172,7 @@ for (const width of [373, 412, 1440]) {
         .first()
         .boundingBox())!.y,
     ).toBeCloseTo(selected.y, 0);
-    await expect(chat(page).getByRole('textbox', { name: '给七七的消息' })).not.toBeFocused();
+    await expect(chat(page).getByRole('textbox', { name: '给阅读助手的消息' })).not.toBeFocused();
     await expect(
       chat(page).getByRole('checkbox', { name: '本次允许读取这份原文', exact: false }),
     ).toHaveCount(0);
@@ -173,28 +185,30 @@ for (const width of [373, 412, 1440]) {
     await page.mouse.wheel(0, 180);
     await expect.poll(() => sourceScroll(page)).toBeGreaterThan(selected.scroll);
     const retained = await sourceScroll(page);
+    const anchorLine = await topSourceLine(page);
     await send(page, '请解释所选代码');
     await expect.poll(() => requests.length).toBe(1);
-    await chat(page).getByRole('button', { name: '收起七七' }).click();
+    await chat(page).getByRole('button', { name: '收起阅读助手' }).click();
     await expect(chat(page)).toHaveCount(0);
-    await expect(page.getByRole('region', { name: '七七阅读助手' })).toContainText('正在回答');
+    await expect(page.getByRole('region', { name: '阅读助手浮窗' })).toContainText('正在回答');
     await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
-    expect(await sourceScroll(page)).toBe(retained);
+    expect(await topSourceLine(page)).toBe(anchorLine);
     if (width < 600) {
-      const directory = (await page.getByRole('button', { name: '浏览文件目录' }).boundingBox())!;
+      const directory = (await page.getByRole('button', { name: '打开目录', exact: true }).boundingBox())!;
       const island = (await page.locator('.qiqi-island-actions').boundingBox())!;
-      expect(island.x).toBeGreaterThan(directory.x + directory.width);
+      expect(island.y).toBeGreaterThan(directory.y + directory.height);
+      expect(island.x + island.width).toBeLessThanOrEqual(width);
     }
     release();
-    await expect(page.getByRole('region', { name: '七七阅读助手' })).toContainText('查看回答');
+    await expect(page.getByRole('region', { name: '阅读助手浮窗' })).toContainText('查看回答');
     await page.screenshot({ path: `.local/qiqi-reading-20261203/island-${width}.png` });
-    await page.getByRole('button', { name: '展开七七' }).click();
+    await page.getByRole('button', { name: '展开阅读助手' }).click();
     await expect(chat(page).locator('.qiqi-answer')).toContainText('所选常量');
     expect(requests).toHaveLength(1);
     expect(requests[0].messages.at(-1).content).toContain(selected.text);
     expect(requests[0].tools.map((tool: any) => tool.function.name)).toContain('read_project_file');
     expect(JSON.stringify(requests)).not.toContain('DO_NOT_SEND_OTHER_FILE');
-    expect(await sourceScroll(page)).toBe(retained);
+    expect(await topSourceLine(page)).toBe(anchorLine);
     await send(page, '再举一个例子');
     await expect(chat(page).locator('.qiqi-answer')).toHaveCount(2);
     await expect(chat(page).getByRole('button', { name: '停止生成' })).toHaveCount(0);
@@ -205,10 +219,11 @@ for (const width of [373, 412, 1440]) {
       'assistant',
       'user',
     ]);
-    await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('尚未发送的追问');
+    await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('尚未发送的追问');
     await chat(page).getByRole('button', { name: '展开完整对话' }).click();
     await expect(chat(page)).toHaveAttribute('aria-modal', 'true');
-    await expect(chat(page).getByRole('combobox', { name: '七七对话记录' })).toBeVisible();
+    await chat(page).getByRole('button', { name: '历史对话', exact: true }).click();
+    await expect(chat(page).getByRole('combobox', { name: '阅读助手对话记录' })).toBeVisible();
     await chat(page).getByRole('button', { name: '返回半屏对话' }).click();
     await expect(chat(page)).toHaveAttribute('aria-modal', 'false');
     await chat(page)
@@ -217,9 +232,9 @@ for (const width of [373, 412, 1440]) {
         el.scrollTop = 0;
         el.dispatchEvent(new Event('scroll', { bubbles: true }));
       });
-    await chat(page).getByRole('button', { name: '收起七七' }).click();
-    await page.getByRole('button', { name: '展开七七' }).click();
-    await expect(chat(page).getByRole('textbox', { name: '给七七的消息' })).toHaveValue(
+    await chat(page).getByRole('button', { name: '收起阅读助手' }).click();
+    await page.getByRole('button', { name: '展开阅读助手' }).click();
+    await expect(chat(page).getByRole('textbox', { name: '给阅读助手的消息' })).toHaveValue(
       '尚未发送的追问',
     );
     expect(
@@ -227,7 +242,7 @@ for (const width of [373, 412, 1440]) {
         .locator('.qiqi-log')
         .evaluate((el) => el.scrollTop),
     ).toBe(0);
-    expect(await sourceScroll(page)).toBe(retained);
+    expect(await topSourceLine(page)).toBe(anchorLine);
     expect(page.url()).toBe(url);
     expect(context.pages()).toHaveLength(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -237,7 +252,7 @@ for (const width of [373, 412, 1440]) {
     await page.goBack();
     await expect(chat(page)).toHaveCount(0);
     expect(page.url()).toBe(url);
-    expect(await sourceScroll(page)).toBe(retained);
+    expect(await topSourceLine(page)).toBe(anchorLine);
     const original = await page.request.get(`/api/libraries/${libraryId}/file?path=source.ts`);
     expect(await original.text()).toBe(code);
   });
@@ -261,7 +276,7 @@ test('mobile visual keyboard keeps the composer reachable without moving the sou
   });
   await openCode(page);
   const selected = await attachVisibleLine(page);
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('输入时仍然能看原文');
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('输入时仍然能看原文');
   await page.evaluate(() => (window as any).__setQiqiViewport(450, 90));
   await expect
     .poll(
@@ -283,10 +298,12 @@ test('reader toolbar opens a sheet, the library menu opens full chat, and drafts
   page,
 }) => {
   await page.goto('/#code');
-  await page.getByRole('button', { name: '打开七七', exact: true }).click();
+  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
   await expect(chat(page)).toHaveAttribute('aria-modal', 'true');
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('保留同一段对话');
-  await chat(page).getByRole('button', { name: '关闭七七' }).click();
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('保留同一段对话');
+  const closeHomeChat = chat(page).getByRole('button', { name: '关闭阅读助手' });
+  if (await closeHomeChat.isVisible()) await closeHomeChat.click();
+  else await page.locator('.mobile-nav').getByRole('button', { name: '代码项目', exact: true }).click();
   await page.evaluate((id) => {
     location.hash = `code/${id}?file=notes.md`;
   }, libraryId);
@@ -294,22 +311,22 @@ test('reader toolbar opens a sheet, the library menu opens full chat, and drafts
     'data-render-complete',
     'true',
   );
-  await page.getByRole('button', { name: '打开七七', exact: true }).click();
+  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
   await expect(chat(page)).toHaveAttribute('aria-modal', 'false');
-  await expect(chat(page).getByRole('textbox', { name: '给七七的消息' })).toHaveValue(
+  await expect(chat(page).getByRole('textbox', { name: '给阅读助手的消息' })).toHaveValue(
     '保留同一段对话',
   );
-  await chat(page).getByRole('button', { name: '收起七七' }).click();
+  await chat(page).getByRole('button', { name: '收起阅读助手' }).click();
   const actions = (await reader(page).locator('.reading-actions').boundingBox())!;
   const island = (await page.locator('.qiqi-island-actions').boundingBox())!;
   expect(island.y + island.height).toBeLessThanOrEqual(actions.y);
   await page
-    .getByRole('region', { name: '七七阅读助手' })
-    .getByRole('button', { name: '关闭七七' })
+    .getByRole('region', { name: '阅读助手浮窗' })
+    .getByRole('button', { name: '关闭阅读助手' })
     .click();
-  await expect(page.getByRole('region', { name: '七七阅读助手' })).toHaveCount(0);
-  await page.getByRole('button', { name: '打开七七', exact: true }).click();
-  await expect(chat(page).getByRole('textbox', { name: '给七七的消息' })).toHaveValue(
+  await expect(page.getByRole('region', { name: '阅读助手浮窗' })).toHaveCount(0);
+  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await expect(chat(page).getByRole('textbox', { name: '给阅读助手的消息' })).toHaveValue(
     '保留同一段对话',
   );
 });
@@ -341,21 +358,21 @@ test('closing a minimized request stops it, and logout removes a minimized draft
     delivered = true;
   });
   await openCode(page);
-  await page.getByRole('button', { name: '打开七七', exact: true }).click();
+  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
   await send(page, '先问一个问题');
   await expect.poll(() => requested).toBe(true);
-  await chat(page).getByRole('button', { name: '收起七七' }).click();
+  await chat(page).getByRole('button', { name: '收起阅读助手' }).click();
   await page
-    .getByRole('region', { name: '七七阅读助手' })
-    .getByRole('button', { name: '关闭七七' })
+    .getByRole('region', { name: '阅读助手浮窗' })
+    .getByRole('button', { name: '关闭阅读助手' })
     .click();
   release();
   await expect.poll(() => delivered).toBe(true);
-  await page.getByRole('button', { name: '打开七七', exact: true }).click();
+  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
   await expect(chat(page).locator('.qiqi-message-status')).toHaveText('已停止');
   await expect(chat(page)).not.toContainText('不应接受的迟到回复');
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('退出时仍收起的草稿');
-  await chat(page).getByRole('button', { name: '收起七七' }).click();
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('退出时仍收起的草稿');
+  await chat(page).getByRole('button', { name: '收起阅读助手' }).click();
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   // Remove only this synthetic fixture, then reach the existing account controls.
   await page.request.delete(`/api/libraries/${libraryId}`, { headers: { origin } });
@@ -368,8 +385,10 @@ test('closing a minimized request stops it, and logout removes a minimized draft
     .getByRole('dialog', { name: '当前账号' })
     .getByRole('button', { name: '退出登录', exact: true })
     .click();
-  await expect(page.getByRole('button', { name: '进入 CodeSip', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: '七七阅读助手' })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: '账号与退出' }).filter({ hasText: '连接' }).first(),
+  ).toBeVisible();
+  await expect(page.getByRole('region', { name: '阅读助手浮窗' })).toHaveCount(0);
   await expect(page.locator('.qiqi-panel')).toHaveCount(0);
   expect(
     await page.evaluate(() =>
@@ -382,9 +401,9 @@ test('the minimized assistant leaves focus exit and library navigation reachable
   page,
 }, info) => {
   await openCode(page);
-  await page.getByRole('button', { name: '打开七七', exact: true }).click();
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('继续阅读时保留这个问题');
-  await chat(page).getByRole('button', { name: '收起七七' }).click();
+  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('继续阅读时保留这个问题');
+  await chat(page).getByRole('button', { name: '收起阅读助手' }).click();
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   await page.getByRole('button', { name: '专注阅读', exact: true }).click();
   const exit = page.getByRole('button', { name: '退出专注阅读' });
@@ -407,8 +426,8 @@ test('the minimized assistant leaves focus exit and library navigation reachable
       expect(bounds.y + bounds.height).toBeLessThanOrEqual(nav.y);
     }
   }
-  await page.getByRole('button', { name: '展开七七' }).click();
-  await expect(chat(page).getByRole('textbox', { name: '给七七的消息' })).toHaveValue(
+  await page.getByRole('button', { name: '展开阅读助手' }).click();
+  await expect(chat(page).getByRole('textbox', { name: '给阅读助手的消息' })).toHaveValue(
     '继续阅读时保留这个问题',
   );
 });

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 import { zipSync, strToU8 } from 'fflate';
 
 const origin = 'http://127.0.0.1:4319';
@@ -10,7 +10,7 @@ const headers = {
   'access-control-allow-headers': 'authorization, content-type',
   'access-control-allow-methods': 'POST, OPTIONS',
 };
-const chat = (page: Page) => page.getByRole('dialog', { name: '七七', exact: true });
+const chat = (page: Page) => page.getByRole('dialog', { name: '阅读助手', exact: true });
 const reader = (page: Page) => page.locator('.reader-panel:not([hidden])');
 let libraryId = '',
   userId = '';
@@ -46,11 +46,11 @@ test.afterEach(async ({ page }) => {
 });
 async function configure(page: Page) {
   const dialog = chat(page);
-  await dialog.getByRole('button', { name: '七七 API 设置' }).click();
+  await dialog.getByRole('button', { name: '阅读助手 API 设置' }).click();
   await dialog
     .getByRole('textbox', { name: 'API 地址', exact: true })
     .fill('https://pi-fixture.example/v1');
-  await dialog.getByRole('textbox', { name: '模型', exact: true }).fill('pi-test-model');
+  await dialog.getByRole('combobox', { name: '模型', exact: true }).fill('pi-test-model');
   await dialog.getByLabel('API Key', { exact: true }).fill('synthetic-pi-key');
   await dialog.getByRole('button', { name: '保存 API 设置' }).click();
 }
@@ -66,10 +66,10 @@ async function attach(page: Page) {
       selection.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));
     });
-  await reader(page).getByRole('button', { name: '选段问七七' }).click();
+  await reader(page).getByRole('button', { name: '选段问阅读助手' }).click();
 }
 async function send(page: Page, value = '请解释相关内容') {
-  await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill(value);
+  await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill(value);
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
 }
 async function mockModel(page: Page, requests: any[]) {
@@ -116,38 +116,46 @@ for (const width of [373, 412, 1440]) {
     await mockModel(page, requests);
     await page.goto('/#code');
     const nav = page.locator(width === 1440 ? '.sidebar nav' : '.mobile-nav');
-    await expect(nav.getByRole('button', { name: '打开七七', exact: true })).toContainText('七七');
+    await expect(nav.getByRole('button', { name: '打开阅读助手', exact: true })).toContainText('阅读助手');
     await expect(nav.getByRole('button')).toHaveCount(3);
     await expect(nav.getByRole('button', { name: '阅读主题' })).toHaveCount(0);
-    const theme = page.getByRole('button', { name: '切换明暗主题', exact: true });
-    await theme.click();
-    await page
-      .getByRole('dialog', { name: '阅读主题', exact: true })
-      .getByRole('button', { name: '羊皮纸棕', exact: false })
-      .click();
+    await page.getByRole('button', { name: '系统设置', exact: true }).click();
+    const settingsDialog = page.getByRole('dialog', { name: '系统设置', exact: true });
+    await settingsDialog.getByRole('button', { name: /外观主题/ }).click();
+    await settingsDialog.getByRole('button', { name: '羊皮纸', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'sepia-parchment');
-    await expect(theme).toBeFocused();
-    await nav.getByRole('button', { name: '打开七七' }).click();
-    await chat(page).getByRole('textbox', { name: '给七七的消息' }).fill('保留跨页面输入');
+    await page.keyboard.press('Escape');
+    await nav.getByRole('button', { name: '打开阅读助手' }).click();
+    await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('保留跨页面输入');
     await configure(page);
-    await chat(page).getByRole('button', { name: '关闭七七' }).click();
+    const closeHomeChat = chat(page).getByRole('button', { name: '关闭阅读助手' });
+    if (await closeHomeChat.isVisible()) await closeHomeChat.click();
+    else await nav.getByRole('button', { name: '代码项目', exact: true }).click();
     await page.screenshot({ path: `.local/qiqi-pi-20261128/navigation-${width}.png` });
     await page.evaluate((id) => {
       location.hash = `code/${id}?file=source.ts`;
     }, libraryId);
     await expect(reader(page).locator('.cm-editor')).toBeVisible();
-    await page.getByRole('button', { name: '打开七七', exact: true }).click();
-    await expect(chat(page).getByRole('textbox', { name: '给七七的消息' })).toHaveValue(
+    await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+    await expect(chat(page).getByRole('textbox', { name: '给阅读助手的消息' })).toHaveValue(
       '保留跨页面输入',
     );
-    await chat(page).getByRole('button', { name: '关闭七七' }).click();
-    await theme.click();
-    await page
-      .getByRole('dialog', { name: '阅读主题', exact: true })
-      .getByRole('button', { name: '素笺暖白', exact: false })
-      .click();
+    await chat(page).getByRole('button', { name: '关闭阅读助手' }).click();
+    await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
+    if (width !== 1440) await page.getByRole('button', { name: '返回项目列表', exact: true }).click();
+    await page.getByRole('button', { name: '系统设置', exact: true }).click();
+    const settingsDialog2 = page.getByRole('dialog', { name: '系统设置', exact: true });
+    await settingsDialog2.getByRole('button', { name: /外观主题/ }).click();
+    await settingsDialog2.getByRole('button', { name: '纸白', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'paper-light');
-    await expect(theme).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
+    if (width !== 1440) {
+      await page.evaluate((id) => {
+        location.hash = `code/${id}?file=source.ts`;
+      }, libraryId);
+      await expect(reader(page).locator('.cm-editor')).toBeVisible();
+    }
     await page.screenshot({ path: `.local/qiqi-pi-20261128/reader-${width}.png` });
     await attach(page);
     await expect(chat(page).getByRole('checkbox')).toHaveCount(0);
@@ -159,6 +167,11 @@ for (const width of [373, 412, 1440]) {
       'list_project_files',
       'search_project',
       'read_project_file',
+      'resolve_note_links',
+      'list_annotations',
+      'compile_reading_summary',
+      'propose_annotation',
+      'propose_create_note',
     ]);
     expect(requests[1].messages.at(-1).content).toContain('2: export const SECOND_LINE');
     await send(page, '继续说明');
@@ -171,7 +184,7 @@ for (const width of [373, 412, 1440]) {
       width,
     );
     await page.screenshot({ path: `.local/qiqi-pi-20261128/chat-${width}.png` });
-    await chat(page).getByRole('button', { name: '关闭七七' }).click();
+    await chat(page).getByRole('button', { name: '关闭阅读助手' }).click();
     expect(await reader(page).locator('.cm-content').textContent()).toContain('SECOND_LINE');
     const manifest = await (await page.request.get(`/api/libraries/${libraryId}/manifest`)).json();
     const entry = manifest.files.find((entry: any) => entry.path === 'source.ts');

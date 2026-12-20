@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 test('desktop refraction and flat touch surfaces preserve tab click, drag and cancellation', async ({
   page,
 }, info) => {

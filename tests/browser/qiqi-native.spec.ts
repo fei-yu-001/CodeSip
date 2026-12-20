@@ -1,10 +1,10 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Page } from './fixtures';
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http';
 
 const origin = 'http://127.0.0.1:4319';
 const secret = 'synthetic-harmony-key';
 const question = 'SYNTHETIC_HARMONY_QUESTION';
-const first = '七七已通过手机客户端收到问题。';
+const first = '阅读助手已通过手机客户端收到问题。';
 const second = '可以继续解释阅读内容。';
 const delta = (content: string) =>
   `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
@@ -157,11 +157,11 @@ test.beforeEach(async ({ page }) => {
 });
 async function configure(page: Page, fixture: NativeHarness) {
   await page.goto('/');
-  await page.getByRole('button', { name: '打开七七', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '七七', exact: true });
-  await dialog.getByRole('button', { name: '七七 API 设置' }).click();
+  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '阅读助手', exact: true });
+  await dialog.getByRole('button', { name: '阅读助手 API 设置' }).click();
   await dialog.getByRole('textbox', { name: 'API 地址', exact: true }).fill(fixture.baseUrl);
-  await dialog.getByRole('textbox', { name: '模型', exact: true }).fill('synthetic-native-model');
+  await dialog.getByRole('combobox', { name: '模型', exact: true }).fill('synthetic-native-model');
   await dialog.getByLabel('API Key', { exact: true }).fill(secret);
   await dialog.getByRole('button', { name: '保存 API 设置' }).click();
   return dialog;
@@ -186,7 +186,7 @@ for (const width of [373, 412, 1440]) {
       meta.content = "connect-src 'self'";
       document.head.appendChild(meta);
     });
-    await dialog.getByRole('textbox', { name: '给七七的消息' }).fill(question);
+    await dialog.getByRole('textbox', { name: '给阅读助手的消息' }).fill(question);
     await dialog.getByRole('button', { name: '发送', exact: true }).click();
     await expect(dialog.getByText(first, { exact: true })).toBeVisible();
     await expect(dialog.getByRole('button', { name: '停止生成' })).toBeVisible();
@@ -212,13 +212,13 @@ test('stop cancels the native request, then a new conversation can connect', asy
   native,
 }) => {
   const dialog = await configure(page, native);
-  await dialog.getByRole('textbox', { name: '给七七的消息' }).fill(question);
+  await dialog.getByRole('textbox', { name: '给阅读助手的消息' }).fill(question);
   await dialog.getByRole('button', { name: '发送', exact: true }).click();
   await expect(dialog.getByText(first, { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: '停止生成' }).click();
   await expect.poll(() => native.cancels).toBe(1);
-  await dialog.getByRole('button', { name: '新建七七对话', exact: true }).click();
-  await dialog.getByRole('textbox', { name: '给七七的消息' }).fill('SYNTHETIC_SECOND_QUESTION');
+  await dialog.getByRole('button', { name: '新建阅读助手对话', exact: true }).click();
+  await dialog.getByRole('textbox', { name: '给阅读助手的消息' }).fill('SYNTHETIC_SECOND_QUESTION');
   await dialog.getByRole('button', { name: '发送', exact: true }).click();
   await expect.poll(() => native.requests.length).toBe(2);
   native.responses[1].end(delta(second) + 'data: [DONE]\n\n');
@@ -231,7 +231,7 @@ test('native failures keep specific safe feedback and do not fall back to browse
 }) => {
   native.error = true;
   const dialog = await configure(page, native);
-  await dialog.getByRole('textbox', { name: '给七七的消息' }).fill(question);
+  await dialog.getByRole('textbox', { name: '给阅读助手的消息' }).fill(question);
   await dialog.getByRole('button', { name: '发送', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('手机无法解析 API 地址');
   await expect(dialog.getByRole('alert')).not.toContainText(secret);
@@ -249,7 +249,7 @@ test('old Harmony installations give an installation update hint on connection f
     Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (OpenHarmony) ArkWeb' });
   });
   const dialog = await configure(page, native);
-  await dialog.getByRole('textbox', { name: '给七七的消息' }).fill(question);
+  await dialog.getByRole('textbox', { name: '给阅读助手的消息' }).fill(question);
   await dialog.getByRole('button', { name: '发送', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('更新 CodeSip 鸿蒙安装包');
   expect(native.requests).toHaveLength(0);
@@ -268,7 +268,7 @@ test('native 503 exposes a safe model-channel reason and leaves the question ava
     },
   });
   const dialog = await configure(page, native);
-  await dialog.getByRole('textbox', { name: '给七七的消息' }).fill(question);
+  await dialog.getByRole('textbox', { name: '给阅读助手的消息' }).fill(question);
   await dialog.getByRole('button', { name: '发送', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('没有可用的模型通道（503）');
   await expect(dialog.getByRole('alert')).not.toContainText(secret);
