@@ -3,6 +3,14 @@ import { useEffect, useRef } from 'react';
 const marker = 'codesipLayer';
 let nextId = 0;
 let dismissedLayer: { id: number; url: string; timer: ReturnType<typeof setTimeout> } | undefined;
+// A reload or external navigation may start in the same tick as a sheet close.
+// The deferred history traversal must not abort that navigation.
+if (typeof window !== 'undefined')
+  window.addEventListener('pagehide', () => {
+    if (!dismissedLayer) return;
+    clearTimeout(dismissedLayer.timer);
+    dismissedLayer = undefined;
+  });
 
 // ArkWeb's system back already follows Web history. A same-URL entry lets it
 // dismiss the topmost sheet or fullscreen view before leaving the current file.

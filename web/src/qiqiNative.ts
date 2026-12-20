@@ -14,7 +14,7 @@ const limit = 4 * 1024 * 1024;
 export class QiqiNativeError extends Error {
   constructor(code = 'network', nativeCode?: number) {
     const messages: Record<string, string> = {
-      unavailable: '请更新 CodeSip 鸿蒙安装包后再使用七七',
+      unavailable: '请更新 CodeSip 鸿蒙安装包后再使用阅读助手',
       invalid: 'API 请求格式不正确，请检查 API 设置',
       busy: '上一条回答仍在进行，请停止后重试',
       timeout: '模型连接超时，请检查手机网络或稍后重试',
@@ -36,12 +36,16 @@ export function createNativeQiqiFetch(bridge: QiqiNativeBridge): typeof fetch {
     const endpoint =
       typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const headers = new Headers(init?.headers);
+    const isGet = init?.method === 'GET';
+    const isPost = init?.method === 'POST';
+    const allowedHeaders = isGet ? ['authorization', 'accept'] : ['content-type', 'authorization'];
     if (
-      init?.method !== 'POST' ||
-      typeof init.body !== 'string' ||
-      init.credentials !== 'omit' ||
-      init.redirect !== 'error' ||
-      [...headers.keys()].some((name) => !['content-type', 'authorization'].includes(name))
+      (!isGet && !isPost) ||
+      (isPost && typeof init?.body !== 'string') ||
+      (isGet && init?.body !== undefined) ||
+      init?.credentials !== 'omit' ||
+      init?.redirect !== 'error' ||
+      [...headers.keys()].some((name) => !allowedHeaders.includes(name))
     )
       throw new QiqiNativeError('invalid');
     const signal = init.signal;
@@ -148,9 +152,10 @@ export function createNativeQiqiFetch(bridge: QiqiNativeBridge): typeof fetch {
         const result = bridge.start(
           JSON.stringify({
             id,
+            ...(isGet ? { method: 'GET' } : {}),
             endpoint,
             authorization: headers.get('authorization') || '',
-            body: init.body,
+            body: isGet ? '' : (init?.body as string),
           }),
           receive,
         );

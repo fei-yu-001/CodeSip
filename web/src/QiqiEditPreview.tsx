@@ -19,7 +19,7 @@ export default function QiqiEditPreview({
   }, [proposal]);
   if (applied)
     return (
-      <section className="qiqi-edit-preview" aria-label="七七修改已保存">
+      <section className="qiqi-edit-preview" aria-label="阅读助手修改已保存">
         <p>{proposal.path} · 已保存编辑版</p>
         {error && <p role="alert">{error}</p>}
         <button
@@ -45,7 +45,7 @@ export default function QiqiEditPreview({
       </section>
     );
   return (
-    <section className="qiqi-edit-preview" aria-label="七七文档修改">
+    <section className="qiqi-edit-preview" aria-label="阅读助手文档修改">
       <h3>确认文档修改</h3>
       <p>
         {proposal.path} · 第 {proposal.line} 行
@@ -61,7 +61,11 @@ export default function QiqiEditPreview({
           <pre>{proposal.newText || '（删除此片段）'}</pre>
         </div>
       </div>
-      <p>确认后保存到本机“我的编辑版”，点击同步后上传。</p>
+      <p>
+        {proposal.localOnly
+          ? '确认后保存到本机“我的编辑版”。'
+          : '确认后保存到本机“我的编辑版”，点击同步后上传。'}
+      </p>
       {error && <p role="alert">{error}</p>}
       <div className="qiqi-actions">
         <button type="button" className="button secondary" disabled={busy} onClick={close}>
@@ -76,7 +80,11 @@ export default function QiqiEditPreview({
             setError('');
             try {
               await proposal.apply(sessionSignal());
-              notify('已保存到本机编辑版，等待同步');
+              notify(
+                proposal.localOnly
+                  ? '已保存到本机编辑版'
+                  : '已保存到本机编辑版，等待同步',
+              );
               setApplied(true);
             } catch (cause) {
               setError(cause instanceof Error ? cause.message : '未能保存修改');

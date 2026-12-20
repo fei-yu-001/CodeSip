@@ -6,6 +6,7 @@ import { cacheGeneration } from './data/session';
 import { documentStore, sameCopyState } from './documentStore';
 import { planQiqiEdit, type QiqiEdit } from './qiqiEditPlan';
 import { referenceLines } from './qiqiReferences';
+import { LOCAL_USER_ID } from './localAccount';
 
 export interface QiqiEditProposal {
   oldText: string;
@@ -14,6 +15,7 @@ export interface QiqiEditProposal {
   path: string;
   line: number;
   readonly applied: boolean;
+  localOnly: boolean;
   apply: (signal: AbortSignal) => Promise<void>;
   undo: (signal: AbortSignal) => Promise<void>;
 }
@@ -68,35 +70,50 @@ export async function prepareDocumentEdit(context: QiqiContext, signal: AbortSig
     },
     async propose(edit: QiqiEdit): Promise<QiqiEditProposal> {
       await current();
-      const plan = planQiqiEdit(source, edit);
-      let applied = false;
-      let saved: ReturnType<typeof store.getSnapshot> | undefined;
-      return {
-        get applied() {
-          return applied;
-        },
-        oldText: plan.oldText,
-        newText: plan.newText,
-        summary: plan.summary,
-        path: identity.path,
-        line: plan.line,
-        async apply(applySignal) {
-          applySignal.throwIfAborted();
-          if (applied) throw new Error('这份修改已经应用');
-          await current(applySignal);
-          applySignal.throwIfAborted();
-          store.applyConfirmedEdit(expected, plan.content, entry.hash);
-          saved = store.getSnapshot();
-          applied = true;
-        },
-        async undo(undoSignal) {
-          undoSignal.throwIfAborted();
-          if (!applied || !saved) throw new Error('这份修改尚未保存');
-          await verifyManifest(undoSignal);
-          store.restoreConfirmedEdit(saved, expected);
-          applied = false;
-        },
-      };
+      return proposal(planQiqiEdit(source, edit));
+    },
+    async appendSummary(summary: string): Promise<QiqiEditProposal> {
+      await current();
+      const content = source + '\n\n' + summary.trim();
+      if (content.length > 500000) throw new Error('追加后文档过长，请另存为本机笔记');
+      return proposal({
+        content,
+        oldText: '',
+        newText: summary,
+        summary: '追加阅读总结',
+        line: source.split(/\r\n|\r|\n/).length + 2,
+      });
     },
   };
+  function proposal(plan: ReturnType<typeof planQiqiEdit>): QiqiEditProposal {
+    let applied = false;
+    let saved: ReturnType<typeof store.getSnapshot> | undefined;
+    return {
+      get applied() {
+        return applied;
+      },
+      oldText: plan.oldText,
+      newText: plan.newText,
+      summary: plan.summary,
+      path: identity.path,
+      line: plan.line,
+      localOnly: identity.userId === LOCAL_USER_ID,
+      async apply(applySignal) {
+        applySignal.throwIfAborted();
+        if (applied) throw new Error('这份修改已经应用');
+        await current(applySignal);
+        applySignal.throwIfAborted();
+        store.applyConfirmedEdit(expected, plan.content, entry.hash);
+        saved = store.getSnapshot();
+        applied = true;
+      },
+      async undo(undoSignal) {
+        undoSignal.throwIfAborted();
+        if (!applied || !saved) throw new Error('这份修改尚未保存');
+        await verifyManifest(undoSignal);
+        store.restoreConfirmedEdit(saved, expected);
+        applied = false;
+      },
+    };
+  }
 }

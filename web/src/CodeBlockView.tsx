@@ -51,7 +51,7 @@ export function CodeBlockView({
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      setTimeout(() => setCopied(false), 1500);
     } catch {
       setCopyError(true);
     }
@@ -93,7 +93,12 @@ export function CodeBlockView({
             <span className="tool-btn-label">{wrap ? '换行' : '滚动'}</span>
           </button>
 
-          <button type="button" className="code-tool-btn" onClick={handleCopy} title="复制代码">
+          <button
+            type="button"
+            className={`code-tool-btn ${copied ? 'is-copied' : ''}`}
+            onClick={handleCopy}
+            title="复制代码"
+          >
             {copied ? <Check size={14} /> : <Copy size={14} />}
             <span className="tool-btn-label">{copied ? '已复制' : '复制'}</span>
           </button>

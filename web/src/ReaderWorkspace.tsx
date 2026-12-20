@@ -1,10 +1,15 @@
+import { storeEdition } from './edition';
 import ReaderMedia from './ReaderMedia';
 import { readerMediaType } from './mediaFiles';
 import { ReaderLoading } from './LoadingView';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, CloudOff, File, LoaderCircle, X } from 'lucide-react';
+import { BookOpen, CloudOff, File, FileInput, LoaderCircle, X } from 'lucide-react';
 import type { FileEntry, LibraryKind, Manifest, User } from '../../shared/types';
 import { fileBlob } from './data/libraryRepository';
+import { isLocalUser } from './localAccount';
+import { documentStore } from './documentStore';
+import { annotationStore } from './annotationSync';
+import { readerKey, type ReaderIdentity } from './readerIdentity';
 import { HttpError } from './data/http';
 import type { OutlineItem, ReaderTheme } from './readerState';
 import './reader-workspace.css';
@@ -21,6 +26,7 @@ interface WorkspaceProps {
   manifest?: Manifest;
   projectError?: string;
   retryProject: () => void;
+  reimport: () => void;
   libraryKind: LibraryKind;
   deletedLibraryId?: string;
   deletedFile?: { libraryId: string; path: string };
@@ -211,7 +217,7 @@ export default function ReaderWorkspace(props: WorkspaceProps) {
                 </button>
               </div>
             )}
-            {!props.projectError &&
+            {!storeEdition && !props.projectError &&
               !path &&
               manifest?.library.kind === 'notes' &&
               !manifest.files.length && (
@@ -223,6 +229,21 @@ export default function ReaderWorkspace(props: WorkspaceProps) {
         )}
       </div>
     </div>
+  );
+}
+
+function RecoveredAnnotations({ identity }: { identity: ReaderIdentity }) {
+  const { annotations } = annotationStore(readerKey('annotations', identity), identity, () => {}).getSnapshot();
+  if (!annotations.length) return null;
+  return (
+    <section className="recovered-annotations" aria-label="本机批注">
+      {annotations.map((item) => (
+        <article key={item.id}>
+          <blockquote>L{item.line} · {item.snippet}</blockquote>
+          <p>{item.note}</p>
+        </article>
+      ))}
+    </section>
   );
 }
 
@@ -256,6 +277,13 @@ function ReaderPanel({
     [manifest, loaded, path, file?.hash],
   );
   const hash = file?.hash;
+  const local = isLocalUser(user);
+  const localRevision = local ? manifest.library.revision : undefined;
+  const identity = { userId: user.id, libraryId: manifest.library.id, path };
+  const missingSource = local && !!file && !!error && !loaded;
+  const recovered = missingSource && file.isText && manifest.library.kind === 'notes' &&
+    /\.(md|mdown|markdown|markdn)$/i.test(path) ? documentStore(identity).getSnapshot() : undefined;
+  const hasCopy = !!(recovered?.draft || recovered?.copy);
   useEffect(() => {
     if (!file) return;
     if (readerMediaType(file.path) && !file.isText) {
@@ -285,7 +313,7 @@ function ReaderPanel({
       controller.abort();
     };
     // A tab retains its request, content and reader while another tab is active.
-  }, [user.id, manifest.library.id, path, hash, attempt]);
+  }, [user.id, manifest.library.id, path, hash, attempt, localRevision]);
   useEffect(() => {
     if (active && loaded) {
       try {
@@ -310,10 +338,14 @@ function ReaderPanel({
   return (
     <>
       {(!file || error) && (
-        <div className="reader-file-error" role="alert">
+        <div className="reader-file-error" data-recovery={missingSource} role="alert">
           <CloudOff size={18} />
-          <span>{file ? error : '文件已从项目移除；这里保留上次打开的内容'}</span>
-          {file && (
+          <span>{missingSource ? '本机原文缺失' : file ? error : '文件已从项目移除；这里保留上次打开的内容'}</span>
+          {missingSource ? (
+            <button type="button" onClick={props.reimport}>
+              <FileInput size={15} aria-hidden="true" /> 重新导入原文
+            </button>
+          ) : file && (
             <button type="button" onClick={() => setAttempt((n) => n + 1)}>
               重试
             </button>
@@ -321,9 +353,9 @@ function ReaderPanel({
         </div>
       )}
       <Suspense fallback={<ReaderLoading />}>
-        {!loaded ? (
-          !error && <ReaderLoading />
-        ) : readerMediaType(loaded.file.path) && !loaded.file.isText ? (
+        {!loaded && !hasCopy ? (
+          missingSource ? <RecoveredAnnotations identity={identity} /> : !error && <ReaderLoading />
+        ) : loaded && readerMediaType(loaded.file.path) && !loaded.file.isText ? (
           <ReaderMedia
             user={user}
             libraryId={manifest.library.id}
@@ -331,7 +363,7 @@ function ReaderPanel({
             active={active}
             offline={props.offline}
           />
-        ) : /\.(md|mdown|markdown|markdn)$/i.test(path) && loaded.file.isText ? (
+        ) : !loaded || (/\.(md|mdown|markdown|markdn)$/i.test(path) && loaded.file.isText) ? (
           <MarkdownReader
             active={active}
             theme={props.theme}
@@ -340,7 +372,8 @@ function ReaderPanel({
             heading={props.heading}
             jump={props.jump}
             onOutline={outline}
-            text={loaded.text}
+            text={loaded?.text ?? ''}
+            sourceAvailable={!!loaded}
             path={path}
             user={user}
             manifest={displayedManifest}

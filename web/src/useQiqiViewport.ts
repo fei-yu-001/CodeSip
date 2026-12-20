@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useState, type CSSProperties } from 'react';
 
 // ArkWeb and mobile Safari may resize only the visual viewport for the keyboard.
 // Listen while chat is present; there is no timer or continuous measurement loop.
@@ -8,32 +8,39 @@ export function useQiqiViewport(active: boolean) {
     height: number;
     keyboardOpen: boolean;
   }>();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const visual = window.visualViewport;
-    if (!active || !visual) return;
+    if (!active || !visual) {
+      setViewport(undefined);
+      return;
+    }
     let frame = 0;
+    const update = () => {
+      if (visual.height <= 0) return;
+      const next = {
+        top: Math.max(0, visual.offsetTop),
+        height: visual.height,
+        keyboardOpen: visual.scale === 1 && visual.height < window.innerHeight * 0.78,
+      };
+      setViewport((previous) =>
+        previous?.top === next.top &&
+        previous.height === next.height &&
+        previous.keyboardOpen === next.keyboardOpen
+          ? previous
+          : next,
+      );
+    };
     const measure = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const next = {
-          top: visual.offsetTop,
-          height: visual.height,
-          keyboardOpen: visual.scale === 1 && visual.height < window.innerHeight * 0.78,
-        };
-        setViewport((previous) =>
-          previous?.top === next.top &&
-          previous.height === next.height &&
-          previous.keyboardOpen === next.keyboardOpen
-            ? previous
-            : next,
-        );
-      });
+      frame = requestAnimationFrame(update);
     };
-    measure();
+    update();
+    window.addEventListener('resize', measure);
     visual.addEventListener('resize', measure);
     visual.addEventListener('scroll', measure);
     return () => {
       cancelAnimationFrame(frame);
+      window.removeEventListener('resize', measure);
       visual.removeEventListener('resize', measure);
       visual.removeEventListener('scroll', measure);
     };

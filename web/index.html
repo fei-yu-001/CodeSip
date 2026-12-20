@@ -2,8 +2,9 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' blob: https:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#174e45" />
+    <meta name="theme-color" content="#111111" />
     <meta name="description" content="CodeSip · 饭后溜溜码。把代码和知识，装进口袋。" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -13,30 +14,23 @@
   <body>
     <div id="root">
       <main class="startup" aria-label="CodeSip 正在启动">
-        <div class="startup-frame">
-          <div class="startup-content">
-            <div class="startup-brand">
-              <img src="/icon.svg" width="38" height="38" alt="" /><span>CodeSip</span>
-            </div>
-            <div class="startup-copy">
-              <span class="startup-eyebrow">阅读空间</span>
-              <h1 class="startup-wordmark">接着，读下去。</h1>
-              <p class="startup-status">正在打开你的阅读空间。</p>
-            </div>
-            <p class="startup-opening" role="status">正在打开阅读器…</p>
-            <noscript>请启用 JavaScript 后打开阅读器。</noscript>
+        <div class="startup-glow" aria-hidden="true"></div>
+        <div class="startup-shell">
+          <div class="startup-mark">
+            <img src="/icon.png" width="84" height="84" alt="" />
           </div>
-          <div class="startup-scene">
-            <img
-              class="startup-art"
-              src="/art/notes-study.webp"
-              width="1440"
-              height="1080"
-              alt=""
-              fetchpriority="high"
-              decoding="async"
-            />
+          <div class="startup-brand">
+            <span>CodeSip</span>
           </div>
+          <div class="startup-copy">
+            <h1 class="startup-wordmark">代码与笔记，静心细读</h1>
+            <p class="startup-status">正在准备阅读空间</p>
+          </div>
+          <div class="startup-loader" aria-hidden="true">
+            <span class="startup-loader-bar"></span>
+          </div>
+          <p class="startup-opening" role="status">正在打开阅读器…</p>
+          <noscript>请启用 JavaScript 后打开阅读器。</noscript>
         </div>
       </main>
     </div>

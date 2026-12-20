@@ -2,10 +2,15 @@ import type { JsonObject } from '@earendil-works/pi-ai';
 import { qiqiFetch, QiqiNativeError } from './qiqiNative';
 import { qiqiServiceError } from './qiqiServiceError';
 import { qiqiEndpoint, validateQiqiConfig, QIQI_REPLY_LIMIT, type QiqiConfig } from './qiqiChat';
+import { recordQiqiUsage } from './qiqiUsage';
+
+export type WireContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
 
 export interface WireMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string | null;
+  content: string | WireContentPart[] | null;
   tool_call_id?: string;
   tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[];
 }
@@ -22,6 +27,7 @@ export async function streamQiqiCompletion({
   tools = [],
   signal,
   onText,
+  onReasoning,
   fetcher = qiqiFetch,
 }: {
   config: QiqiConfig;
@@ -29,15 +35,19 @@ export async function streamQiqiCompletion({
   tools?: WireTool[];
   signal: AbortSignal;
   onText: (text: string) => void;
+  onReasoning?: (text: string) => void;
   fetcher?: typeof fetch;
 }) {
   validateQiqiConfig(config);
   const endpoint = qiqiEndpoint(config.baseUrl);
-  if (JSON.stringify(messages).length > 300000) throw new Error('这段对话已较长，请新建对话后继续');
+  const hasImages = messages.some((item) => Array.isArray(item.content));
+  if (JSON.stringify(messages).length > (hasImages ? 950000 : 300000))
+    throw new Error('这段对话已较长，请新建对话后继续');
   signal.throwIfAborted();
   const payload = JSON.stringify({
     model: config.model.trim(),
     messages,
+    ...(config.reasoningEffort ? { reasoning_effort: config.reasoningEffort } : {}),
     ...(tools.length ? { tools } : {}),
     stream: true,
   });
@@ -82,17 +92,46 @@ export async function streamQiqiCompletion({
   if (!response.body) throw new Error('API 没有返回回答');
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
+  const startedAt = Date.now();
+  let firstTokenAt = 0,
+    usagePrompt = 0,
+    usageCompletion = 0,
+    hasUsage = false;
   let buffer = '',
     text = '',
+    reasoning = '',
     finished = false,
     bytes = 0;
   const isJSON = (response.headers.get('content-type') || '').includes('application/json');
+  const captureUsage = (usage: unknown) => {
+    if (!usage || typeof usage !== 'object') return;
+    const record = usage as { prompt_tokens?: unknown; completion_tokens?: unknown };
+    if (typeof record.prompt_tokens === 'number' && Number.isFinite(record.prompt_tokens)) {
+      usagePrompt = Math.max(0, Math.round(record.prompt_tokens));
+      hasUsage = true;
+    }
+    if (
+      typeof record.completion_tokens === 'number' &&
+      Number.isFinite(record.completion_tokens)
+    ) {
+      usageCompletion = Math.max(0, Math.round(record.completion_tokens));
+      hasUsage = true;
+    }
+  };
   const append = (value: unknown) => {
     if (typeof value !== 'string') return;
     if (text.length + value.length > QIQI_REPLY_LIMIT)
       throw new Error('回答过长，已停止接收，请缩小问题范围');
+    if (value && !firstTokenAt) firstTokenAt = Date.now();
     text += value;
     onText(text);
+  };
+  const appendReasoning = (value: unknown) => {
+    if (typeof value !== 'string' || !value) return;
+    if (reasoning.length + value.length > QIQI_REPLY_LIMIT) return;
+    if (!firstTokenAt) firstTokenAt = Date.now();
+    reasoning += value;
+    onReasoning?.(reasoning);
   };
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
   const appendCalls = (values: unknown) => {
@@ -129,7 +168,9 @@ export async function streamQiqiCompletion({
       throw new Error('API 返回了无法识别的数据，请检查接口兼容性');
     }
     if (value.error) throw new Error('API 生成失败，请检查模型设置或稍后重试');
+    captureUsage(value.usage);
     const choice = value.choices?.[0];
+    appendReasoning(choice?.delta?.reasoning_content ?? choice?.delta?.reasoning);
     append(choice?.delta?.content);
     appendCalls(choice?.delta?.tool_calls);
     if (choice?.finish_reason === 'length') throw new Error('回答达到模型长度限制，可继续追问');
@@ -170,7 +211,7 @@ export async function streamQiqiCompletion({
       const chunk = await reader.read();
       if (signal.aborted) throw signal.reason;
       bytes += chunk.value?.byteLength || 0;
-      if (bytes > 4 * 1024 * 1024) throw new Error('API 返回的数据过大，请缩小问题范围');
+      if (bytes > 12 * 1024 * 1024) throw new Error('API 返回的数据过大，请缩小问题范围');
       buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
       if (buffer.length > 1024 * 1024) throw new Error('API 返回的数据格式不正确');
       if (!isJSON) consume(chunk.done);
@@ -184,6 +225,10 @@ export async function streamQiqiCompletion({
         throw new Error('API 返回了无法识别的数据，请检查接口兼容性');
       }
       if (value.error) throw new Error('API 生成失败，请检查模型设置或稍后重试');
+      captureUsage(value.usage);
+      appendReasoning(
+        value.choices?.[0]?.message?.reasoning_content ?? value.choices?.[0]?.message?.reasoning,
+      );
       append(value.choices?.[0]?.message?.content);
       appendCalls(value.choices?.[0]?.message?.tool_calls);
       if (value.choices?.[0]?.finish_reason === 'length')
@@ -213,7 +258,40 @@ export async function streamQiqiCompletion({
         arguments: args as JsonObject,
       };
     });
-    return { text, toolCalls };
+    try {
+      const durationMs = Math.max(1, Date.now() - startedAt);
+      const ttftMs = firstTokenAt ? Math.max(1, firstTokenAt - startedAt) : durationMs;
+      const estPrompt = Math.max(
+        1,
+        Math.round(
+          messages.reduce((sum, item) => {
+            if (typeof item.content === 'string') return sum + item.content.length / 3;
+            if (!Array.isArray(item.content)) return sum;
+            return (
+              sum +
+              item.content.reduce(
+                (partSum, part) =>
+                  partSum + (part.type === 'text' ? part.text.length / 3 : 250),
+                0,
+              )
+            );
+          }, 0),
+        ),
+      );
+      const estCompletion = Math.max(1, Math.round((text.length + reasoning.length) / 3));
+      recordQiqiUsage({
+        timestamp: Date.now(),
+        model: config.model.trim(),
+        promptTokens: hasUsage ? usagePrompt : estPrompt,
+        completionTokens: hasUsage ? usageCompletion : estCompletion,
+        estimated: !hasUsage,
+        ttftMs,
+        durationMs,
+      });
+    } catch {
+      /* Never let local usage recording interrupt a response. */
+    }
+    return { text, reasoning, toolCalls };
   } finally {
     signal.removeEventListener('abort', aborted);
     await reader.cancel().catch(() => {});

@@ -8,13 +8,24 @@ export default function AuthScreen({
   login,
   notify,
   warning,
+  cancel,
+  serverUrl,
+  serverReady,
+  updateServerUrl,
+  checkServer,
 }: {
   setup: boolean;
   warning?: string;
   login: (credentials: Credentials) => Promise<void>;
   notify: (s: string) => void;
+  cancel: () => void;
+  serverUrl: string;
+  serverReady: boolean;
+  updateServerUrl: (value: string) => void;
+  checkServer: (value: string) => Promise<boolean>;
 }) {
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
   const submitting = useRef(false);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -49,6 +60,32 @@ export default function AuthScreen({
               {warning}
             </p>
           )}
+          <label>
+            同步服务器
+            <input
+              type="url"
+              inputMode="url"
+              autoComplete="url"
+              value={serverUrl}
+              onChange={(event) => updateServerUrl(event.target.value)}
+              placeholder="https://your-server.example"
+              required
+            />
+            <small>支持自建 CodeSip 服务。地址只保存在本机，需使用 HTTPS。</small>
+          </label>
+          <button
+            type="button"
+            className="button secondary wide"
+            disabled={checking || busy || !serverUrl.trim()}
+            onClick={async () => {
+              setChecking(true);
+              await checkServer(serverUrl);
+              setChecking(false);
+            }}
+          >
+            {checking ? '正在检查…' : serverReady ? '服务器已连接' : '检查服务器地址'}
+          </button>
+          {serverReady && <p className="form-hint" role="status">服务器已连接。</p>}
           <form onSubmit={submit}>
             <label>
               账号
@@ -85,12 +122,15 @@ export default function AuthScreen({
                 <small>仅首次建立账号需要，由服务器管理员提供。</small>
               </label>
             )}
-            <button className="button primary wide" disabled={busy}>
+            <button className="button primary wide" disabled={busy || !serverReady}>
               {busy ? <LoaderCircle className="spin" size={18} /> : null}
-              {setup ? '创建账号' : '进入 CodeSip'}
+              {serverReady ? (setup ? '创建账号' : '登录并同步') : '请先检查服务器'}
               <ArrowRight size={17} />
             </button>
           </form>
+          <button type="button" className="button text" disabled={busy} onClick={cancel}>
+            返回本机空间
+          </button>
         </div>
       </section>
     </div>

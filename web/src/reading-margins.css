@@ -1,22 +1,26 @@
-/* Empty readers use the full width. A compact rail appears only for real
-   comments/explanations; expanding a card never reserves another column. */
-.reader-panel .code-reader-container,
-.reader-panel .markdown-reader {
-  --reading-margin-width: 0px;
+/* The reading surface is always full width. Comments live inline under the
+   paragraph or code line they belong to; only the editor uses a bottom drawer. */
+.reader-panel .code-reader-container {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--reading-margin-width);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.reader-panel .markdown-reader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
-.code-reader-container > .code-reader-toolbar {
-  grid-column: 1 / -1;
+.code-reader-container > .code-reader {
+  grid-column: 1;
   grid-row: 1;
 }
-.code-reader-container > .code-reader {
+.code-reader-container > .code-reader-toolbar,
+.code-reader-container > .reading-actions {
   grid-column: 1;
   grid-row: 2;
 }
 .markdown-reader > .reading-copy-status {
-  grid-column: 1 / -1;
+  grid-column: 1;
   grid-row: 1;
 }
 .markdown-reader > article.markdown {
@@ -25,86 +29,215 @@
   min-width: 0;
 }
 .markdown-reader > .reading-actions {
-  grid-column: 1 / -1;
+  grid-column: 1;
   grid-row: 3;
 }
-.reader-panel .reader-annotations.reader-margin {
-  grid-column: 2;
-  grid-row: 2;
+.markdown-reader .markdown-content {
+  padding-bottom: var(--annotation-inset, 0px);
+}
+.code-reader-container > .code-reader .cm-editor .cm-content {
+  padding-bottom: calc(40px + var(--annotation-inset, 0px));
+}
+.annotation-strips {
+  margin: 2px 0 6px;
   min-width: 0;
-  min-height: 0;
-  max-height: none;
-  margin: 0;
-  padding: 8px 4px 70px;
-  border: 0;
-  border-left: 1px solid var(--border-hairline);
-  overflow: auto;
-  scrollbar-width: thin;
-  overscroll-behavior: contain;
-  background: var(--bg-surface);
+  color: var(--text-primary);
 }
-.reader-margin .annotations-pills {
+.annotation-inline {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
-.reader-margin .annotation-pill,
-.reader-margin .reader-explanation-pin {
-  position: relative;
+.annotation-strips .annotation-pill,
+.annotation-strips .reader-explanation-pin {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
+  gap: 8px;
   width: 100%;
-  min-height: 44px;
-  padding: 6px 2px;
+  height: 28px;
+  min-height: 28px;
+  box-sizing: border-box;
+  padding: 0 9px;
   border: 1px solid var(--border-hairline);
-  border-radius: 10px;
+  border-left: 2.5px solid var(--accent-primary);
+  border-radius: 9px;
   font: inherit;
-  font-size: 11px;
-  line-height: 1.25;
-  color: var(--accent-primary);
-  background: var(--accent-soft);
+  font-size: 12px;
+  line-height: 1;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--bg-surface-muted);
   cursor: pointer;
 }
-.reader-margin .reader-explanation-pin {
-  background: var(--bg-surface-muted);
+.annotation-strips .reader-explanation-pin {
+  border-left-color: var(--border-strong, var(--border-hairline));
+  background: var(--accent-soft);
 }
-.reader-margin button[aria-expanded='true'] {
-  outline: 2px solid var(--accent-primary);
-  outline-offset: -2px;
+.annotation-strips .annotation-pill[aria-expanded='true'],
+.annotation-strips .reader-explanation-pin[aria-expanded='true'] {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
 }
-.reader-margin button:focus-visible {
-  outline: 2px solid var(--accent-primary);
+.annotation-strips .annotation-pill.status-pending,
+.annotation-strips .annotation-pill.status-conflict {
+  border-left-color: #bd6044;
 }
-.reader-margin-status {
-  position: absolute;
-  width: 5px;
-  height: 5px;
+.annotation-strips .annotation-pill.status-deleting {
+  border-left-color: var(--text-secondary);
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+.annotation-strip-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+.annotation-strip-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.annotation-strip-state {
+  flex: 0 0 6px;
+  height: 6px;
+  background: currentColor;
   border-radius: 50%;
-  top: 5px;
-  right: 5px;
-  background: var(--accent-primary);
+  color: var(--text-secondary);
 }
-.reader-margin .status-conflict .reader-margin-status {
-  background: #bd6044;
-}
-.reader-margin-label {
+.annotation-strip-state span {
   position: absolute;
+  clip-path: inset(50%);
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip-path: inset(50%);
+}
+.annotation-strip-state.state-synced {
+  color: var(--accent-primary);
+}
+.annotation-strip-state.state-pending,
+.annotation-strip-state.state-conflict,
+.annotation-strip-state.state-deleting {
+  color: #bd6044;
+}
+.annotation-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent-primary);
+  color: var(--bg-surface);
+  font-size: 10px;
+  line-height: 1;
+}
+.annotation-popover-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 980;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px 10px calc(66px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+}
+.annotation-popover-card {
+  pointer-events: auto;
+  width: min(560px, 100%);
+  max-height: min(44dvh, 360px);
+  display: flex;
+  flex-direction: column;
+}
+.annotation-inline-body {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: normal;
+  font-family: system-ui, sans-serif;
+  padding: 12px 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  background: var(--bg-surface);
+  box-shadow: 0 10px 32px rgba(24, 34, 28, 0.16);
+}
+.annotation-inline-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.annotation-inline-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 4px 0;
+}
+.annotation-inline-body .annotation-inline-note,
+.annotation-sheet .annotation-inline-note {
+  margin: 6px 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+.annotation-inline-body .drawer-snippet {
+  margin: 4px 0 0;
+  padding: 5px 9px;
+  max-height: 54px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11.5px;
+}
+.annotation-inline-body .drawer-actions {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+.annotation-inline-body .drawer-actions .button {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 8px;
+  gap: 4px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
-.reader-margin .legacy-annotations-button {
-  font-size: 11px;
-  overflow-wrap: anywhere;
+.reading-explanation-card .reading-explanation-answer {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.reader-margin p[role='alert'] {
-  font-size: 11px;
-  overflow-wrap: anywhere;
+.cm-annotation-widget {
+  display: flow-root;
+  padding: 2px 12px 6px;
+  box-sizing: border-box;
+  contain: inline-size;
+  white-space: normal;
+}
+.cm-annotation-widget > .annotation-strips {
+  margin: 0;
 }
 .cm-reading-reference {
   background-color: var(--accent-soft);
@@ -118,57 +251,200 @@
   box-shadow: -3px 0 var(--accent-primary);
   background: var(--accent-soft);
 }
-.annotation-float-layer {
+.legacy-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.annotation-sheet-layer {
   position: fixed;
   inset: 0;
   bottom: auto;
   height: 100dvh;
-  box-sizing: border-box;
   z-index: 1000;
   display: flex;
   align-items: flex-end;
-  justify-content: flex-end;
-  padding: 16px 76px 106px 16px;
+  justify-content: center;
   pointer-events: none;
 }
-.annotation-float-layer .bottom-sheet-backdrop {
+.annotation-sheet {
   pointer-events: auto;
-}
-.annotation-float-layer > .annotation-side-card,
-.annotation-float-layer > .reading-explanation-card {
-  position: relative;
-  inset: auto;
-  z-index: 1000;
-  width: min(420px, 100%);
-  max-height: 80%;
-  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 720px;
+  height: 31%;
+  min-height: min(176px, 100%);
   box-sizing: border-box;
-  padding: 16px;
+  padding: 0 14px calc(10px + env(safe-area-inset-bottom));
   border: 1px solid var(--border-hairline);
-  border-radius: 16px;
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
   background: var(--bg-surface);
   color: var(--text-primary);
-  box-shadow: var(--shadow-float);
+  box-shadow: 0 -10px 30px rgb(0 0 0 / 18%);
+  transition: height 0.18s ease;
+}
+.annotation-sheet.expanded {
+  height: 55%;
+}
+.annotation-sheet .sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 0;
+}
+.sheet-grip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  touch-action: none;
+  user-select: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.sheet-grip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.annotation-sheet .sheet-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   overflow: auto;
   overscroll-behavior: contain;
-  pointer-events: auto;
-  animation: none;
 }
-.annotation-side-card .drawer-actions,
+.annotation-sheet .drawer-snippet {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 26px;
+  margin: 0;
+  padding: 3px 8px;
+  border: 0;
+  text-align: left;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--text-secondary);
+  border-left: 2px solid var(--accent-primary);
+  border-radius: 0 6px 6px 0;
+  background: var(--bg-surface-muted);
+  cursor: pointer;
+}
+.annotation-sheet .drawer-snippet code {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.annotation-sheet .drawer-snippet svg {
+  flex-shrink: 0;
+}
+.annotation-sheet .drawer-snippet[aria-expanded='true'] code {
+  max-height: 96px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.annotation-sheet .drawer-input {
+  flex: 1;
+  min-height: 50px;
+  padding: 6px 10px;
+  width: 100%;
+  min-width: 0;
+  line-height: 1.45;
+  border-radius: 8px;
+  font-size: 16px;
+  resize: none;
+}
+.annotation-sheet .drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding-top: 4px;
+}
+.annotation-sheet .icon-button {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+.annotation-sheet .drawer-actions .button {
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.annotation-sheet .drawer-actions .button.primary {
+  margin-left: auto;
+}
+.discard-prompt span {
+  margin-right: auto;
+  font-size: 13px;
+}
+.discard-prompt .button:last-child {
+  color: var(--danger, #b34836);
+}
+.annotation-sheet .annotation-status-bar {
+  flex: none;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+}
+.annotation-sheet .annotation-status-bar button {
+  padding: 0 4px;
+  min-height: 26px;
+}
+.annotation-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.annotation-conflict-banner {
+  padding: 8px 10px;
+  border: 1px solid #bd6044;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.annotation-conflict-banner p {
+  margin: 4px 0 8px;
+}
+.conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .reading-explanation-card .drawer-actions {
   flex-wrap: wrap;
   gap: 8px;
-}
-.annotation-side-card .drawer-snippet {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 110px;
-  overflow: auto;
 }
 .reading-explanation-card {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow-wrap: anywhere;
 }
 .reading-explanation-card .drawer-header {
   margin: 0;
@@ -195,8 +471,8 @@
   color: var(--text-secondary);
 }
 .reading-explanation-answer {
-  flex: 1;
   min-height: 0;
+  min-width: 0;
   overflow: auto;
   overflow-wrap: anywhere;
   font-size: 14px;
@@ -225,50 +501,106 @@
   flex-shrink: 0;
 }
 @media (max-width: 760px) {
-  .reader-panel .code-reader-container,
-  .reader-panel .markdown-reader {
-    --reading-margin-width: 0px;
+  .annotation-sheet {
+    padding: 0 12px calc(8px + env(safe-area-inset-bottom));
+    border-radius: 14px 14px 0 0;
   }
-  .reader-panel .reader-annotations.reader-margin {
-    padding: 6px 2px 70px;
-  }
-  .annotation-float-layer {
-    padding: 0 52px calc(66px + env(safe-area-inset-bottom)) 6px;
-  }
-  .annotation-float-layer > .annotation-side-card,
-  .annotation-float-layer > .reading-explanation-card {
-    max-height: 60%;
-    padding: 12px;
-    border-radius: 14px;
-  }
-  .annotation-side-card .drawer-actions .button,
   .reading-explanation-card .drawer-actions .button {
     padding: 8px 10px;
     min-height: 40px;
     font-size: 12px;
   }
-}
-@media (max-height: 540px) {
-  .annotation-float-layer {
-    padding-top: 38px;
-    padding-bottom: 8px;
+  .reading-actions button {
+    position: relative;
+    min-width: 0;
+    padding: 0;
   }
-  .annotation-float-layer > .annotation-side-card,
-  .annotation-float-layer > .reading-explanation-card {
-    max-height: 100%;
+  .reading-actions .annotation-count {
+    position: absolute;
+    top: 4px;
+    right: calc(50% - 18px);
+    font-variant-numeric: tabular-nums;
+  }
+  .code-reader-toolbar .annotation-count {
+    position: absolute;
+    top: 0;
+    right: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .app.reading .reader-panel .code-reader-toolbar {
+    gap: 3px;
+    padding-inline: 6px;
+  }
+  .app.reading .reader-panel .code-annotate-btn[aria-label] {
+    position: relative;
+    padding: 0;
+    width: 39px;
+    height: 38px;
+    background: transparent;
+    color: var(--accent-primary);
+  }
+  .code-reader-toolbar .code-annotate-btn > svg {
+    width: 19px;
+    height: 19px;
+  }
+  .code-reader-toolbar .code-annotate-btn > span:not(.annotation-count) {
+    display: none;
+  }
+  .code-reader-toolbar .code-reader-status {
+    flex-shrink: 0;
   }
 }
-
-.reader-panel .code-reader-container:has(> .reader-margin:not([hidden])),
-.reader-panel .markdown-reader:has(> .reader-margin:not([hidden])) {
-  --reading-margin-width: 48px;
+.annotation-sheet-layer[data-keyboard='true'] .annotation-sheet {
+  padding-bottom: 4px;
 }
-.reader-panel .reader-margin[hidden] {
-  display: none;
+.annotation-sheet-layer[data-short='true'] .annotation-sheet {
+  min-height: min(148px, 100%);
+  padding-bottom: 3px;
 }
-@media (max-width: 760px) {
-  .reader-panel .code-reader-container:has(> .reader-margin:not([hidden])),
-  .reader-panel .markdown-reader:has(> .reader-margin:not([hidden])) {
-    --reading-margin-width: 40px;
+.annotation-sheet-layer[data-short='true'] .annotation-sheet.expanded {
+  min-height: min(192px, 100%);
+  height: 64%;
+}
+.annotation-sheet-layer[data-short='true'] .sheet-head :is(.sheet-grip, .icon-button) {
+  height: 32px;
+  min-height: 32px;
+}
+.annotation-sheet-layer[data-short='true'] .drawer-snippet {
+  min-height: 22px;
+  padding-block: 1px;
+}
+.annotation-sheet-layer[data-short='true'] .drawer-snippet[aria-expanded='true'] code {
+  max-height: 52px;
+}
+.annotation-sheet-layer[data-short='true'] .drawer-input {
+  min-height: 38px;
+  padding-block: 4px;
+}
+@media (max-width: 360px) {
+  .annotation-sheet .discard-prompt {
+    gap: 4px;
+  }
+  .annotation-sheet .discard-prompt .button {
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .annotation-inline-body {
+    animation: annotation-reveal 140ms ease-out;
+  }
+  .annotation-sheet {
+    animation: annotation-reveal 170ms ease-out;
+  }
+}
+@keyframes annotation-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .annotation-sheet {
+    transition: none;
   }
 }

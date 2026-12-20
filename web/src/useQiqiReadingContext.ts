@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { storeEdition } from './edition';
 import type { ReaderIdentity } from './readerIdentity';
 import { qiqiContext, type QiqiContext } from './qiqiChat';
 
@@ -16,7 +17,7 @@ export function useQiqiReadingContext(
   const getter = useRef(getContext);
   getter.current = getContext;
   useLayoutEffect(() => {
-    if (!active) return;
+    if (storeEdition || !active) return;
     const respond = (event: Event) => {
       const receive = (event as CustomEvent<(context: QiqiContext) => void>).detail;
       receive(qiqiContext(getter.current()));

@@ -11,14 +11,14 @@
 .markdown-reader > article.markdown {
   flex: 1 1 0;
   min-height: 0;
-  padding: 24px clamp(20px, 4vw, 64px) 48px;
-  font-size: var(--reader-font-size, 17px);
-  line-height: var(--reader-line-height, 1.95);
+  padding: 22px clamp(20px, 4.5vw, 64px) 56px;
+  font-size: var(--reader-font-size, 16.5px);
+  line-height: var(--reader-line-height, 1.82);
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 .markdown-reader .markdown-content {
-  max-width: 760px;
+  max-width: 740px;
   margin: 0 auto;
 }
 .markdown-reader .markdown-content > :first-child {
@@ -118,12 +118,12 @@
   outline-offset: 2px;
 }
 .sample-paper-light {
-  background: #faf8f3;
-  color: #34312a;
+  background: #F8F6F0;
+  color: #242321;
 }
 .sample-warm-slate {
-  background: #2c2b2a;
-  color: #e5dfd5;
+  background: #141518;
+  color: #E8E6E1;
 }
 .sample-sepia-parchment {
   background: #eddfc4;
@@ -312,7 +312,7 @@
   }
   .reading-actions {
     gap: 0;
-    padding: 4px 6px;
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
   }
   .reading-actions button {
     flex-direction: column;

@@ -1,4 +1,7 @@
+import { serverApiUrl } from '../serverSettings';
+
 export class HttpError extends Error {
+
   constructor(
     public status: number,
     message: string,
@@ -10,8 +13,8 @@ export async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
   const timeout = AbortSignal.timeout(init.body instanceof FormData ? 180000 : 20000);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   signal.throwIfAborted();
-  const response = await fetch('/api' + url, {
-    credentials: 'same-origin',
+  const response = await fetch(serverApiUrl(url), {
+    credentials: 'include',
     ...init,
     signal,
     headers: {

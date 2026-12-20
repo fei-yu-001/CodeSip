@@ -16,6 +16,10 @@ export function readReadingSelection(
   if (!selected?.rangeCount || selected.isCollapsed) return null;
   const range = selected.getRangeAt(0);
   if (!surface.contains(range.startContainer) || !surface.contains(range.endContainer)) return null;
+  for (const node of [range.startContainer, range.endContainer]) {
+    const element = node instanceof Element ? node : node.parentElement;
+    if (element?.closest('.annotation-strips')) return null;
+  }
   try {
     const target = resolve(range);
     return target?.snippet.trim() ? { range: range.cloneRange(), target } : null;

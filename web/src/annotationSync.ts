@@ -6,6 +6,8 @@ import {
   wasReaderLoaded,
   type ReaderIdentity,
 } from './readerIdentity';
+import { LOCAL_USER_ID } from './localAccount';
+import { persistNative } from './mobile/nativeStorage';
 
 export type AnnotationSyncStatus = 'synced' | 'pending' | 'conflict' | 'deleting';
 export interface Annotation {
@@ -132,7 +134,9 @@ class AnnotationStore {
     }
     const sorted = [...annotations].sort((a, b) => a.line - b.line || a.createdAt - b.createdAt);
     try {
-      localStorage.setItem(this.key, JSON.stringify(sorted));
+      const serialized = JSON.stringify(sorted);
+      localStorage.setItem(this.key, serialized);
+      persistNative(this.key, serialized);
     } catch {
       this.notify(failure);
       return false;
@@ -203,12 +207,18 @@ class AnnotationStore {
       return saved;
     }
     const previous = this.state.annotations.find((item) => item.id === action.item.id);
+    const localOnly = this.identity.userId === LOCAL_USER_ID;
+    if (localOnly && action.type === 'delete') {
+      const saved = this.commit(this.state.annotations.filter((item) => item.id !== action.item.id));
+      if (saved) this.notify('本机批注已删除');
+      return saved;
+    }
     const next: Annotation = {
       ...action.item,
       updatedAt: action.item.updatedAt,
       localRev: (previous?.localRev ?? 0) + 1,
-      attempted: previous?.attempted || previous?.updatedAt !== undefined || false,
-      syncStatus: action.type === 'delete' ? 'deleting' : 'pending',
+      attempted: localOnly ? false : previous?.attempted || previous?.updatedAt !== undefined || false,
+      syncStatus: localOnly ? 'synced' : action.type === 'delete' ? 'deleting' : 'pending',
       pendingDelete: action.type === 'delete',
       lastError: undefined,
     };
@@ -221,13 +231,17 @@ class AnnotationStore {
     if (!this.commit([...this.state.annotations.filter((item) => item.id !== next.id), next]))
       return false;
     this.notify(
-      action.type === 'delete' ? '删除请求已保留，等待同步' : '批注已保存到本机，等待同步',
+      localOnly
+        ? action.type === 'delete' ? '本机批注已删除' : '批注已保存到本机'
+        : action.type === 'delete' ? '删除请求已保留，等待同步' : '批注已保存到本机，等待同步',
     );
     return true;
   };
-  sync = (signal?: AbortSignal) => this.enqueue(() => this.flush(signal), undefined);
+  sync = (signal?: AbortSignal) =>
+    this.enqueue(() => (this.identity.userId === LOCAL_USER_ID ? Promise.resolve() : this.flush(signal)), undefined);
   loadOnce = () => {
-    if (wasReaderLoaded('annotations', this.identity)) return Promise.resolve();
+    if (this.identity.userId === LOCAL_USER_ID || wasReaderLoaded('annotations', this.identity))
+      return Promise.resolve();
     return this.enqueue(async () => {
       try {
         await this.readRemote();
@@ -237,6 +251,7 @@ class AnnotationStore {
     }, undefined);
   };
   reload = () => {
+    if (this.identity.userId === LOCAL_USER_ID) return Promise.resolve();
     return this.enqueue(async () => {
       try {
         await this.readRemote();

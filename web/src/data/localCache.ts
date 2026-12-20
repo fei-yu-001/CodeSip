@@ -1,15 +1,25 @@
 import { cacheGeneration } from './session';
 import { abortError } from './abort';
+import { persistNative, forgetNative, mirrorableStorageKey } from '../mobile/nativeStorage';
 let dbPromise: Promise<IDBDatabase> | undefined;
 export function cacheDatabase() {
   return (dbPromise ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open('codesip-reader', 1);
-    req.onupgradeneeded = () => req.result.createObjectStore('cache');
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => {
+    try {
+      const req = indexedDB.open('codesip-reader', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('cache');
+      req.onsuccess = () => resolve(req.result);
+      req.onblocked = () => {
+        dbPromise = undefined;
+        reject(new Error('本机资料库暂时无法打开'));
+      };
+      req.onerror = () => {
+        dbPromise = undefined;
+        reject(req.error);
+      };
+    } catch (error) {
       dbPromise = undefined;
-      reject(req.error);
-    };
+      reject(error);
+    }
   }));
 }
 export async function cacheAccess<T>(
@@ -36,6 +46,16 @@ export async function cacheAccess<T>(
   });
 }
 export const cached = <T>(key: string) => cacheAccess<T | undefined>('readonly', (s) => s.get(key));
-export const save = (key: string, value: unknown) =>
-  cacheAccess('readwrite', (s) => s.put(value, key));
-export const remove = (key: string) => cacheAccess('readwrite', (s) => s.delete(key));
+export const save = async (key: string, value: unknown) => {
+  await cacheAccess('readwrite', (s) => s.put(value, key));
+  if (!mirrorableStorageKey(key)) return;
+  try {
+    persistNative(key, JSON.stringify(value));
+  } catch {
+    /* The native backup is optional; IndexedDB already holds the value. */
+  }
+};
+export const remove = async (key: string) => {
+  await cacheAccess('readwrite', (s) => s.delete(key));
+  forgetNative(key);
+};

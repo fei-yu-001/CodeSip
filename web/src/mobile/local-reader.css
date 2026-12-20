@@ -3,8 +3,8 @@
 }
 body {
   margin: 0;
-  background: #f3f2ed;
-  color: #253b35;
+  background: #ffffff;
+  color: #111111;
   font-family: system-ui, sans-serif;
 }
 button,
@@ -12,10 +12,10 @@ input {
   font: inherit;
 }
 button {
-  border: 1px solid #ccd7ce;
-  border-radius: 9px;
-  background: #f9faf7;
-  color: #285746;
+  border: 1px solid #e5e5ea;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #111111;
   padding: 9px 12px;
   min-height: 44px;
   cursor: pointer;
@@ -26,7 +26,7 @@ button:disabled {
 }
 button:focus-visible,
 input:focus-visible {
-  outline: 2px solid #246747;
+  outline: 2px solid #111111;
   outline-offset: 3px;
 }
 .local-reader {
@@ -35,37 +35,64 @@ input:focus-visible {
   flex-direction: column;
   padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 }
-.local-header,
-.local-file-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 18px;
-}
 .local-header {
-  border-bottom: 1px solid #d8dfd5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px 4px;
+  background: #ffffff;
 }
-.local-header span,
 .local-file-bar span {
-  font-size: 13px;
-  color: #647569;
+  font-size: 12px;
+  color: #6e6e73;
 }
 .local-file-bar {
-  flex-wrap: wrap;
+  min-width: 0;
 }
 .local-file-bar h1 {
   font-size: 16px;
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .local-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 4px 18px 12px;
-  border-bottom: 1px solid #d8dfd5;
+  gap: 4px;
+  padding: 2px 10px 6px;
+  background: #ffffff;
+  border-bottom: 1px solid #e5e5ea;
+}
+.local-header button,
+.local-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+}
+.local-actions button[aria-pressed='true'],
+.local-actions button:active,
+.local-header button:active {
+  background: #f2f2f7;
+}
+.local-zoom {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+@media (max-width: 400px) {
+  .local-actions button span {
+    display: none;
+  }
 }
 .local-content {
   flex: 1;
@@ -86,20 +113,20 @@ input:focus-visible {
   white-space: pre;
   tab-size: 4;
   font-size: 0.88em;
-  background: #e9eee6;
+  background: #f5f5f7;
   padding: 12px;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .local-content pre.wrap {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .local-link {
-  color: #356b58;
+  color: #111111;
   text-decoration: underline;
 }
 .local-attachment {
-  color: #738171;
+  color: #6e6e73;
 }
 .local-error {
   color: #863c35;

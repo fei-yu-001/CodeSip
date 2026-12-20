@@ -45,7 +45,7 @@ export default function QiqiHost({
     };
   }, [userId, reading]);
   return launch ? (
-    <Suspense fallback={<span role="status">正在打开七七…</span>}>
+    <Suspense fallback={<span role="status">正在打开阅读助手…</span>}>
       <QiqiPanel userId={userId} notify={notify} launch={launch} bottomControls={bottomControls} />
     </Suspense>
   ) : null;

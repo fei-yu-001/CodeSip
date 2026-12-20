@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { storeEdition } from './edition';
 import { onPrivateDataCleared } from './data/session';
 import { loadQiqiConversations } from './qiqiChat';
 import { readingExplanations, type ReadingExplanation } from './readingExplanations';
@@ -12,7 +13,7 @@ export function useReadingExplanations(
   const [values, setValues] = useState<ReadingExplanation[]>([]);
   useEffect(() => {
     // Hidden file tabs do not need to parse chat history on every saved reply.
-    if (!visible) {
+    if (storeEdition || !visible) {
       setValues([]);
       return;
     }

@@ -119,7 +119,7 @@
 }
 
 .reader-tab button:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--color-focus, #557b79));
+  outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
   outline-offset: -2px;
   border-radius: 8px;
 }
@@ -160,7 +160,14 @@
   overflow-wrap: anywhere;
 }
 
+.reader-file-error[data-recovery='true'] > span {
+  flex-basis: 7em;
+}
+
 .reader-file-error button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-height: 34px;
   padding: 4px 12px;
   border-radius: 999px;
@@ -172,12 +179,27 @@
   flex-shrink: 0;
 }
 
+.recovered-annotations {
+  overflow: auto;
+  padding: 0 18px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+
+.recovered-annotations blockquote {
+  margin: 16px 0 6px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--accent-primary);
+  color: var(--text-secondary);
+}
+
 .reader-file-error button:hover {
   background: var(--bg-surface-muted);
 }
 
 .reader-file-error button:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--color-focus, #557b79));
+  outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
   outline-offset: 2px;
 }
 
@@ -255,7 +277,7 @@
 }
 
 .reader-panel .code-zoom button:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--color-focus, #557b79));
+  outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
   outline-offset: 1px;
 }
 
@@ -285,7 +307,7 @@
 }
 
 .reader-panel .code-annotate-btn:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--color-focus, #557b79));
+  outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
   outline-offset: 2px;
 }
 
@@ -331,17 +353,17 @@
 }
 
 .modal .field > select:hover {
-  border-color: var(--accent-border, var(--accent-primary, #557b79));
+  border-color: var(--accent-border, var(--accent-primary, #111111));
 }
 
 .modal .field > select:focus {
-  border-color: var(--accent-primary, #557b79);
+  border-color: var(--accent-primary, #111111);
   box-shadow: 0 0 0 3px rgba(85, 123, 121, 0.16);
   outline: none;
 }
 
 .modal .field > select:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--color-focus, #557b79));
+  outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
   outline-offset: 2px;
 }
 
@@ -418,7 +440,7 @@
 }
 
 .app.reading .file-panel > .file-filter:focus-within {
-  border-color: var(--accent-primary, #557b79);
+  border-color: var(--accent-primary, #111111);
   box-shadow: 0 0 0 3px rgba(85, 123, 121, 0.14);
 }
 
@@ -451,7 +473,7 @@
 
 .app.reading .file-panel .tree summary:focus-visible,
 .app.reading .file-panel .tree-file:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--color-focus, #557b79));
+  outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
   outline-offset: -2px;
 }
 

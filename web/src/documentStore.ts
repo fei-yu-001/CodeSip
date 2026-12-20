@@ -1,11 +1,8 @@
 import type { ReaderDocumentCopy, DocumentCopyWrite } from '../../shared/types';
 import { api, HttpError } from './data/http';
-import {
-  readerKey,
-  readerIdentities,
-  wasReaderLoaded,
-  type ReaderIdentity,
-} from './readerIdentity';
+import { LOCAL_USER_ID } from './localAccount';
+import { persistNative, forgetNative } from './mobile/nativeStorage';
+import { readerKey, readerIdentities, wasReaderLoaded, type ReaderIdentity } from './readerIdentity';
 
 type Draft = Omit<DocumentCopyWrite, 'path'>;
 interface CopyState {
@@ -51,8 +48,11 @@ export function writeCopyStateToStorage(
   try {
     if (next.copy === null && next.draft === null) {
       localStorage.removeItem(key);
+      forgetNative(key);
     } else {
-      localStorage.setItem(key, JSON.stringify(next));
+      const serialized = JSON.stringify(next);
+      localStorage.setItem(key, serialized);
+      persistNative(key, serialized);
     }
     return { changed: !unchanged, ok: true };
   } catch {
@@ -152,7 +152,7 @@ class DocumentStore {
       !sameCopyState(this.state, expected) ||
       !sameCopyState(read(this.key), expected)
     )
-      throw new Error('编辑版已变化或正在同步，请重新让七七生成修改');
+      throw new Error('编辑版已变化或正在同步，请重新让阅读助手生成修改');
   }
   // Both save and undo compare memory AND persisted state before changing a copy.
   restoreConfirmedEdit = (expected: CopyState, previous: CopyState) => {
@@ -168,12 +168,44 @@ class DocumentStore {
       baseHash: this.state.copy?.baseHash || sourceHash,
       expectedUpdatedAt: this.state.copy?.updatedAt ?? null,
     };
-    const next = { copy: this.state.copy, draft: { ...draft, content } };
+    const next = this.identity.userId === LOCAL_USER_ID
+      ? { copy: { path: this.identity.path, content, baseHash: draft.baseHash, updatedAt: Date.now() }, draft: null }
+      : { copy: this.state.copy, draft: { ...draft, content } };
     if (!writeCopyStateToStorage(this.key, next, this.state, false).ok)
       throw new Error('本机空间不足，未应用修改，请先释放空间');
     this.patch({ ...next, storageError: '' });
   };
-  saveLocal = async () => this.persist({ copy: this.state.copy, draft: this.state.draft });
+  saveLocal = async () => {
+    if (this.identity.userId === LOCAL_USER_ID) {
+      const draft = this.state.draft;
+      if (!draft) return !this.state.storageError;
+      const sourceCopy = {
+        path: this.identity.path,
+        content: draft.content,
+        baseHash: draft.baseHash,
+        updatedAt: Date.now(),
+      };
+      return this.persist({ copy: sourceCopy, draft: null });
+    }
+    return this.persist({ copy: this.state.copy, draft: this.state.draft });
+  };
+  acknowledgeLanMerge(sent: ReaderDocumentCopy, hash: string) {
+    if (this.identity.userId !== LOCAL_USER_ID || this.disposed || this.corrupt ||
+      this.state.storageError || !sameCopyState(this.state, read(this.key)))
+      throw new Error('本机编辑版已变化，请重新打开后同步');
+    const { copy, draft } = this.state;
+    if (!copy || copy.baseHash !== sent.baseHash) return;
+    const remaining = sameDocumentCopy(copy, sent) ? null : { ...copy, baseHash: hash };
+    const next = {
+      copy: remaining,
+      draft: draft && draft.baseHash === sent.baseHash
+        ? { ...draft, baseHash: hash, expectedUpdatedAt: remaining?.updatedAt ?? null }
+        : draft,
+    };
+    if (!writeCopyStateToStorage(this.key, next, this.state, false).ok)
+      throw new Error('编辑版已回写，请释放本机空间后重试同步');
+    this.patch(next);
+  }
   private get endpoint() {
     return `/libraries/${encodeURIComponent(this.identity.libraryId)}/document-copy`;
   }
@@ -205,7 +237,7 @@ class DocumentStore {
     localStorage.setItem(readerKey('document-loaded', this.identity), '1');
   };
   loadOnce = () => {
-    if (wasReaderLoaded('document', this.identity)) return Promise.resolve();
+    if (this.identity.userId === LOCAL_USER_ID || wasReaderLoaded('document', this.identity)) return Promise.resolve();
     const operation = this.tail.then(async () => {
       if (this.disposed) return;
       try {
@@ -221,6 +253,7 @@ class DocumentStore {
     return operation;
   };
   sync = (expectedVersion?: number, signal?: AbortSignal): Promise<boolean> => {
+    if (this.identity.userId === LOCAL_USER_ID) return this.saveLocal();
     const operation = this.tail.then(() => {
       signal?.throwIfAborted();
       return this.upload(expectedVersion, signal);

@@ -1,4 +1,5 @@
 import { readerTableComponents } from '../markdown/ReaderTable';
+import { ArrowLeft, BookOpen, CodeXml, FolderPlus, Minus, Plus, Share2, WrapText } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Components } from 'hast-util-to-jsx-runtime';
 import { useMarkdownDocument } from '../markdown/useMarkdownDocument';
@@ -178,15 +179,16 @@ export default function LocalReader() {
   return (
     <main className="local-reader" data-reader-theme="paper-light">
       <header className="local-header">
-        <strong>
-          CodeSip <span>本地阅读</span>
-        </strong>
-        {bridge && <button onClick={() => bridge.close()}>返回资料库</button>}
+        {bridge && (
+          <button aria-label="返回资料库" title="返回资料库" onClick={() => bridge.close()}>
+            <ArrowLeft size={20} />
+          </button>
+        )}
+        <div className="local-file-bar">
+          <h1 title={file?.name}>{file?.name || 'CodeSip 本地阅读'}</h1>
+          <span>原文件只读 · 未上传</span>
+        </div>
       </header>
-      <div className="local-file-bar">
-        <h1>{file?.name || '打开手机文件'}</h1>
-        <span>原文件只读 · 未上传</span>
-      </div>
       {!bridge && (
         <label className="local-picker">
           选择本地文件
@@ -211,6 +213,7 @@ export default function LocalReader() {
       {file && (
         <nav className="local-actions" aria-label="文件操作">
           <button
+            aria-label="分享文件"
             onClick={async () => {
               setError('');
               setSharing(true);
@@ -235,40 +238,48 @@ export default function LocalReader() {
             disabled={sharing}
             title="在系统分享面板中可选择微信"
           >
-            分享文件
+            <Share2 size={18} />
           </button>
           {bridge && info && (
             <button
+              aria-label="加入资料库"
+              title="加入资料库"
               onClick={() => {
                 if (!bridge.openLibrary(info.id)) setError('文件已失效，请重新打开');
               }}
             >
-              加入资料库
+              <FolderPlus size={19} />
+              <span>加入资料库</span>
             </button>
           )}
           {!isZip && (
             <>
-              <button aria-label="减小字号" disabled={fontSize <= 13} onClick={() => resize(-1)}>
-                A−
-              </button>
-              <span aria-label="当前字号">{fontSize}</span>
-              <button aria-label="增大字号" disabled={fontSize >= 26} onClick={() => resize(1)}>
-                A＋
-              </button>
+              <div role="group" aria-label="阅读字号" className="local-zoom">
+                <button aria-label="减小字号" title="减小字号" disabled={fontSize <= 13} onClick={() => resize(-1)}>
+                  <Minus size={17} />
+                </button>
+                <span aria-label="当前字号">{fontSize}</span>
+                <button aria-label="增大字号" title="增大字号" disabled={fontSize >= 26} onClick={() => resize(1)}>
+                  <Plus size={17} />
+                </button>
+              </div>
               {isMarkdown ? (
-                <button aria-pressed={source} onClick={() => setSource(!source)}>
-                  {source ? '阅读视图' : '查看原文'}
+                <button aria-pressed={source} onClick={() => setSource(!source)}
+                  aria-label={source ? '阅读视图' : '查看原文'} title={source ? '阅读视图' : '查看原文'}>
+                  {source ? <BookOpen size={19} /> : <CodeXml size={19} />}
                 </button>
               ) : null}
               {(!isMarkdown || source) && (
                 <button
+                  title="自动换行"
+                  aria-label="自动换行"
                   aria-pressed={wrap}
                   onClick={() => {
                     rememberPosition();
                     setWrap(!wrap);
                   }}
                 >
-                  自动换行
+                  <WrapText size={18} />
                 </button>
               )}
             </>

@@ -1,5 +1,7 @@
+import { storeEdition } from './edition';
 import { useQiqiReadingContext } from './useQiqiReadingContext';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { EditorView } from '@codemirror/view';
 import { Compartment, EditorState, StateEffect } from '@codemirror/state';
 import { basicSetup } from 'codemirror';
@@ -7,8 +9,24 @@ import { languages } from '@codemirror/language-data';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { MessageCircle, MessageSquarePlus } from 'lucide-react';
-import { AnnotationPanel, type AnnotationTarget } from './AnnotationPanel';
+import {
+  Eye,
+  EyeOff,
+  List,
+  MessageCircle,
+  MessageSquarePlus,
+  SlidersHorizontal,
+} from 'lucide-react';
+import Modal from './Modal';
+import { useDismissibleLayer } from './readerNavigation';
+import { AnnotationPanel } from './AnnotationPanel';
+import { useAnnotationWorkspace } from './useAnnotationWorkspace';
+import { AnnotationStrip, stripItems, type StripActions } from './AnnotationStrip';
+import {
+  annotationStripField,
+  buildAnnotationStrips,
+  setAnnotationStrips,
+} from './annotationDecorations';
 import './code-reader.css';
 import { readingCodeMarks, setReadingReferenceLines } from './readingCodeMarks';
 import { askQiqi, QIQI_CONTEXT_LIMIT } from './qiqiChat';
@@ -315,10 +333,23 @@ export default function CodeReader({
     theme: new Compartment(),
     typography: new Compartment(),
   });
-  const [referenceLines, setReferenceLines] = useState<number[]>([]);
-  const [referenceRequest, setReferenceRequest] = useState<{ line: number }>();
   const [activeLine, setActiveLine] = useState(line || 1);
-  const [target, setTarget] = useState<AnnotationTarget | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useDismissibleLayer(settingsOpen, () => setSettingsOpen(false));
+  const workspace = useAnnotationWorkspace({
+    identity,
+    sourceHash,
+    notify,
+    code: true,
+    active,
+  });
+  const { referenceLines, stripsHidden, openLine } = workspace;
+  const openReference = useRef(openLine);
+  openReference.current = openLine;
+  const stripsHiddenRef = useRef(stripsHidden);
+  stripsHiddenRef.current = stripsHidden;
+  const referenceLinesRef = useRef(referenceLines);
+  referenceLinesRef.current = referenceLines;
   const resolveSelection = (range: Range): ReadingSelectionTarget | null => {
     const view = viewRef.current;
     if (!view) return null;
@@ -372,15 +403,27 @@ export default function CodeReader({
         doc: text,
         extensions: [
           basicSetup,
-          readingCodeMarks((line) => setReferenceRequest({ line })),
+          annotationStripField,
+          readingCodeMarks((line) => openReference.current(line)),
           EditorState.readOnly.of(true),
           EditorState.tabSize.of(4),
           EditorView.editable.of(false),
           EditorView.contentAttributes.of({ 'aria-label': '代码内容', tabindex: '0' }),
           EditorView.domEventHandlers({
             click(event, editor) {
+              if ((event.target as Element | null)?.closest('.cm-annotation-widget')) return false;
               const pos = editor.posAtCoords({ x: event.clientX, y: event.clientY });
-              if (pos !== null) setActiveLine(editor.state.doc.lineAt(pos).number);
+              if (pos !== null) {
+                const lineNum = editor.state.doc.lineAt(pos).number;
+                setActiveLine(lineNum);
+                if (
+                  stripsHiddenRef.current &&
+                  referenceLinesRef.current.includes(lineNum) &&
+                  window.getSelection()?.isCollapsed !== false
+                ) {
+                  openReference.current(lineNum);
+                }
+              }
             },
           }),
           EditorView.theme({
@@ -399,7 +442,15 @@ export default function CodeReader({
               backgroundColor: 'var(--bg-surface-muted)',
               borderRight: '1px solid var(--border-hairline)',
               color: 'var(--text-secondary)',
+              lineHeight: '1.65',
               userSelect: 'none',
+            },
+            '.cm-lineNumbers .cm-gutterElement': {
+              fontVariantNumeric: 'tabular-nums',
+              padding: '0 4px 0 8px',
+            },
+            '.cm-foldGutter .cm-gutterElement': {
+              lineHeight: '1.65',
             },
             '.cm-activeLineGutter, .cm-activeLine': { backgroundColor: 'var(--accent-soft)' },
             '.cm-line': { padding: '0 12px 0 8px' },
@@ -442,7 +493,7 @@ export default function CodeReader({
       view.destroy();
       viewRef.current = null;
     };
-  }, [text, path, positionKey]);
+  }, [text, path, positionKey, annotationStripField]);
   useLayoutEffect(() => {
     viewportRef.current?.configure(
       [
@@ -454,10 +505,67 @@ export default function CodeReader({
       ],
       active,
     );
-  }, [active, dark, wrap, fontSize, text, path, positionKey]);
+  }, [active, dark, wrap, fontSize, text, path, positionKey, annotationStripField]);
   useEffect(() => {
     viewRef.current?.dispatch({ effects: setReadingReferenceLines.of(referenceLines) });
-  }, [referenceLines, text, path, positionKey]);
+  }, [referenceLines, text, path, positionKey, annotationStripField]);
+  const actions: StripActions = {
+    workspace,
+    userId: identity.userId,
+    ask: (value) => askQiqi({ identity, sourceHash, ...value }),
+    jumpTo: (value) => scrollToLine(value),
+    remove: (item) => {
+      workspace.persist(workspace.annotations, {
+        type: 'delete',
+        item: { ...item, syncStatus: 'deleting', pendingDelete: true },
+      });
+    },
+    retry: () => {
+      void workspace.sync?.();
+    },
+  };
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const groups = new Map<number, ReturnType<typeof stripItems>>();
+    if (!stripsHidden) {
+      for (const item of stripItems(workspace)) {
+        if (item.line < 1 || item.line > view.state.doc.lines) continue;
+        groups.set(item.line, [...(groups.get(item.line) || []), item]);
+      }
+    }
+    // Inserting or expanding a strip must not move the code under the reader's
+    // eyes; keep the first visible source position fixed across the change.
+    const scroller = view.scrollDOM;
+    const bounds = scroller.getBoundingClientRect();
+    const probe = view.posAtCoords({ x: bounds.left + 12, y: bounds.top + 12 });
+    const anchorTop = probe === null ? null : (view.coordsAtPos(probe)?.top ?? null);
+    const beforeScroll = scroller.scrollTop;
+    view.dispatch({
+      effects: setAnnotationStrips.of(
+        buildAnnotationStrips(view.state, groups, (_line, items) =>
+          (items as ReturnType<typeof stripItems>).map((item) => (
+            <AnnotationStrip key={item.key} item={item} actions={actions} />
+          )),
+        ),
+      ),
+    });
+    if (probe !== null && anchorTop !== null) {
+      const afterTop = view.coordsAtPos(probe)?.top;
+      if (afterTop !== undefined && Math.abs(afterTop - anchorTop) > 0.5)
+        scroller.scrollTop = beforeScroll + (afterTop - anchorTop);
+    }
+  }, [
+    text,
+    path,
+    positionKey,
+    stripsHidden,
+    workspace.annotations,
+    workspace.explanations,
+    workspace.expanded,
+    sourceHash,
+    annotationStripField,
+  ]);
   const lastJump = useRef<{ line: number; jump: number; text: string } | null>(null);
   useEffect(() => {
     if (!active || line === undefined) return;
@@ -482,79 +590,134 @@ export default function CodeReader({
   }, [text, onOutline]);
   return (
     <div className="code-reader-container">
-      <div className="code-reader-toolbar">
-        <div className="code-reader-status">L{activeLine}</div>
-        <div className="code-zoom" role="group" aria-label="代码字号">
-          <button
-            type="button"
-            aria-label="缩小代码"
-            disabled={fontSize <= 10}
-            onClick={() => resize(fontSize - 1)}
-          >
-            A−
-          </button>
-          <button
-            type="button"
-            aria-label="重置代码字号"
-            title="恢复默认字号"
-            onClick={() => resize(14)}
-          >
-            {Math.round((fontSize / 14) * 100)}%
-          </button>
-          <button
-            type="button"
-            aria-label="放大代码"
-            disabled={fontSize >= 24}
-            onClick={() => resize(fontSize + 1)}
-          >
-            A+
-          </button>
-        </div>
+      <div className="code-reader" ref={root} />
+      <nav className="reading-actions code-reading-actions" aria-label="代码阅读操作">
         <button
           type="button"
-          className="code-annotate-btn"
+          aria-label="添加标注"
+          title="添加标注"
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => {
             const value = selectedTarget();
-            setTarget({ ...value, snippet: value.snippet.slice(0, 2000) });
+            workspace.openCreate({ ...value, snippet: value.snippet.slice(0, 2000) });
           }}
         >
-          <MessageSquarePlus size={14} />
-          <span>添加标注</span>
+          <MessageSquarePlus size={19} />
+          <span>批注</span>
+        </button>
+        {!storeEdition && (
+          <button
+            type="button"
+            className="qiqi-ask"
+            aria-label="选段问阅读助手"
+            title="选段问阅读助手"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => askQiqi({ identity, sourceHash, ...selectedTarget() })}
+          >
+            <MessageCircle size={19} />
+            <span>阅读助手</span>
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label="查看批注列表"
+          title="查看批注列表"
+          onClick={() => workspace.openList()}
+        >
+          <List size={19} />
+          <span>批注列表</span>
+          {workspace.annotations.length > 0 && (
+            <span className="annotation-count" aria-hidden="true">
+              {workspace.annotations.length}
+            </span>
+          )}
         </button>
         <button
           type="button"
-          className="code-annotate-btn qiqi-ask"
-          aria-label="选段问七七"
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => askQiqi({ identity, sourceHash, ...selectedTarget() })}
+          aria-label="切换行内批注"
+          aria-pressed={!stripsHidden}
+          title={stripsHidden ? '显示行内批注' : '折叠行内批注'}
+          onClick={workspace.toggleStrips}
         >
-          <MessageCircle size={14} />
-          <span>七七</span>
+          {stripsHidden ? <EyeOff size={19} /> : <Eye size={19} />}
+          <span>{stripsHidden ? '显示批注' : '折叠批注'}</span>
         </button>
-      </div>
-      <div className="code-reader" ref={root} />
+        {workspace.legacy.length > 0 && (
+          <button type="button" onClick={() => workspace.openList(true)}>
+            查看旧版批注（{workspace.legacy.length}）
+          </button>
+        )}
+        <button type="button" aria-label="阅读设置" onClick={() => setSettingsOpen(true)}>
+          <SlidersHorizontal size={19} />
+          <span>阅读设置</span>
+        </button>
+      </nav>
       <SelectionActions
-        active={active && !target}
+        active={active && !workspace.target && !settingsOpen}
         source={text}
         container={root}
         contentSelector=".cm-content"
         resolve={resolveSelection}
-        annotate={(value) => setTarget({ ...value, snippet: value.snippet.slice(0, 2000) })}
+        annotate={(value) =>
+          workspace.openCreate({ ...value, snippet: value.snippet.slice(0, 2000) })
+        }
         ask={(value) => askQiqi({ identity, sourceHash, ...value })}
       />
       <AnnotationPanel
+        workspace={workspace}
+        surface={root}
         identity={identity}
         sourceHash={sourceHash}
         notify={notify}
         code
-        active={active}
-        onReferenceLines={setReferenceLines}
-        referenceRequest={referenceRequest}
-        jumpTo={(destination) => scrollToLine(destination.line)}
-        target={active ? target : null}
-        setTarget={setTarget}
+        jumpTo={scrollToLine}
       />
+      {active &&
+        settingsOpen &&
+        createPortal(
+          <Modal
+            title="阅读设置"
+            close={() => setSettingsOpen(false)}
+            scrimClassName="reader-sheet-scrim"
+          >
+            <div className="reader-settings">
+              <div className="reader-setting-row">
+                <span>当前位置</span>
+                <span className="code-reader-status">L{activeLine}</span>
+              </div>
+              <div className="reader-setting-row">
+                <span>代码字号</span>
+                <div className="reader-stepper" role="group" aria-label="代码字号">
+                  <button
+                    type="button"
+                    aria-label="缩小代码"
+                    disabled={fontSize <= 10}
+                    onClick={() => resize(fontSize - 1)}
+                  >
+                    A−
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="重置代码字号"
+                    title="恢复默认字号"
+                    onClick={() => resize(14)}
+                  >
+                    {Math.round((fontSize / 14) * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="放大代码"
+                    disabled={fontSize >= 24}
+                    onClick={() => resize(fontSize + 1)}
+                  >
+                    A+
+                  </button>
+                </div>
+              </div>
+            </div>
+          </Modal>,
+          document.body,
+        )}
     </div>
   );
 }

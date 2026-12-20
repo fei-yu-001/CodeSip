@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Download, Share2 } from 'lucide-react';
 import Modal from '../Modal';
 import { useDismissibleLayer } from '../readerNavigation';
 import { sessionSignal } from '../data/session';
-import { shareDocument } from './nativeFiles';
+import { nativeFiles, shareDocument } from './nativeFiles';
 
 export interface FileShareRequest {
   name: string;
@@ -40,7 +41,9 @@ export default function FileShareDialog({
       });
     return () => life.abort();
   }, [request]);
-  async function share(wechat: boolean) {
+  const download = !nativeFiles() && !!blob &&
+    !navigator.canShare?.({ files: [new File([blob], request.name, { type: blob.type || 'text/plain' })] });
+  async function share() {
     if (!blob || sharing.current) return;
     sharing.current = true;
     setBusy(true);
@@ -50,8 +53,7 @@ export default function FileShareDialog({
     try {
       const result = await shareDocument(request.name, blob, signal);
       signal.throwIfAborted();
-      if (result === 'download')
-        setNotice(wechat ? '文件已下载，请在微信中选择该文件发送。' : '文件已下载。');
+      if (result === 'download') setNotice('文件已下载，请在微信中选择该文件发送。');
       else close();
     } catch (cause) {
       if (!signal.aborted && !(cause instanceof DOMException && cause.name === 'AbortError'))
@@ -64,9 +66,7 @@ export default function FileShareDialog({
   return createPortal(
     <Modal title="分享原文件" close={() => !busy && close()}>
       <p style={{ overflowWrap: 'anywhere' }}>{request.name}</p>
-      <p className="form-hint">
-        微信分享：在系统面板中选择微信好友。浏览器不支持文件分享时，先下载再从微信发送。
-      </p>
+      {!download && <p className="form-hint">可在系统面板中选择微信、QQ 等应用。</p>}
       {!blob && !error && <p role="status">正在准备文件…</p>}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
@@ -75,17 +75,10 @@ export default function FileShareDialog({
           type="button"
           className="button primary"
           disabled={!blob || busy}
-          onClick={() => void share(true)}
+          onClick={() => void share()}
         >
-          微信分享
-        </button>
-        <button
-          type="button"
-          className="button secondary"
-          disabled={!blob || busy}
-          onClick={() => void share(false)}
-        >
-          其他分享方式
+          {download ? <Download size={17} /> : <Share2 size={17} />}
+          {download ? '下载原文件' : '系统分享'}
         </button>
       </div>
     </Modal>,

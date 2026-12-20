@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
   FileCode2,
@@ -53,6 +53,7 @@ export function Tree({
   deleteDisabled,
   depth = 0,
   reveal = false,
+  locate = 0,
 }: {
   nodes: TreeNode[];
   active?: string;
@@ -63,7 +64,15 @@ export function Tree({
   deleteDisabled: boolean;
   depth?: number;
   reveal?: boolean;
+  locate?: number;
 }) {
+  const current = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (locate && current.current) {
+      current.current.scrollIntoView({ block: 'center', inline: 'nearest' });
+      current.current.focus({ preventScroll: true });
+    }
+  }, [locate]);
   return (
     <>
       {nodes.map((node) =>
@@ -71,7 +80,9 @@ export function Tree({
           <div key={node.path} className="tree-file-row">
             <button
               className={`tree-file ${node.path === active ? 'active' : ''}`}
-              style={{ paddingLeft: 14 + depth * 16 }}
+              ref={node.path === active ? current : undefined}
+              aria-current={node.path === active ? 'page' : undefined}
+              style={{ paddingLeft: 14 + Math.min(depth, 5) * 14 }}
               onClick={() => onOpen(node.path)}
               title={node.path}
             >
@@ -106,6 +117,7 @@ export function Tree({
             deleteDisabled={deleteDisabled}
             depth={depth}
             reveal={reveal}
+            locate={locate}
           />
         ),
       )}
@@ -123,12 +135,13 @@ function TreeFolder({
   deleteDisabled,
   depth = 0,
   reveal = false,
+  locate = 0,
 }: Omit<Parameters<typeof Tree>[0], 'nodes'> & { node: TreeNode }) {
   const containsActive = !!active?.startsWith(node.path + '/');
   const [open, setOpen] = useState(containsActive);
   useEffect(() => {
     if (containsActive) setOpen(true);
-  }, [active, containsActive]);
+  }, [active, containsActive, locate]);
   return (
     <details
       open={open || reveal}
@@ -136,7 +149,7 @@ function TreeFolder({
         if (!reveal) setOpen(event.currentTarget.open);
       }}
     >
-      <summary style={{ paddingLeft: 12 + depth * 16 }}>
+      <summary style={{ paddingLeft: 12 + Math.min(depth, 5) * 14 }} title={node.path}>
         <ChevronRight size={13} />
         <Folder size={15} />
         <span>{node.name}</span>
@@ -168,6 +181,7 @@ function TreeFolder({
           deleteDisabled={deleteDisabled}
           depth={depth + 1}
           reveal={reveal}
+          locate={locate}
         />
       )}
     </details>

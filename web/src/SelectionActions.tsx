@@ -1,3 +1,4 @@
+import { storeEdition } from './edition';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { MessageCircle, MessageSquarePlus } from 'lucide-react';
@@ -52,9 +53,9 @@ export default function SelectionActions(props: Props) {
       if (menu.current?.contains(document.activeElement)) return;
       if (
         document.activeElement?.matches('input, textarea, [contenteditable="true"]') ||
-        [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].some(
-          (el) => el.getClientRects().length,
-        )
+        [
+          ...document.querySelectorAll<HTMLElement>('[role="dialog"]:not(.annotation-inline-body)'),
+        ].some((el) => el.getClientRects().length)
       )
         return hide();
       const value = readReadingSelection(surface(), latest.current.resolve);
@@ -172,10 +173,12 @@ export default function SelectionActions(props: Props) {
         <MessageSquarePlus size={18} aria-hidden="true" />
         <span>批注</span>
       </button>
-      <button type="button" aria-label="询问七七所选内容" onClick={() => act(props.ask)}>
-        <MessageCircle size={18} aria-hidden="true" />
-        <span>问七七</span>
-      </button>
+      {!storeEdition && (
+        <button type="button" aria-label="询问阅读助手所选内容" onClick={() => act(props.ask)}>
+          <MessageCircle size={18} aria-hidden="true" />
+          <span>问阅读助手</span>
+        </button>
+      )}
     </div>,
     document.body,
   );

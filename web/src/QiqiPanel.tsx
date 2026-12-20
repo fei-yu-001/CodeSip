@@ -1,5 +1,9 @@
 import { currentQiqiReadingContext, readingContextChanged } from './useQiqiReadingContext';
 import QiqiEditPreview from './QiqiEditPreview';
+import QiqiCreateNotePreview from './QiqiCreateNotePreview';
+import QiqiAnnotationPreview from './QiqiAnnotationPreview';
+import QiqiSummaryPreview from './QiqiSummaryPreview';
+import QiqiContextPicker from './QiqiContextPicker';
 import {
   lazy,
   Suspense,
@@ -11,15 +15,25 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowUp,
+  BatteryCharging,
+  BatteryFull,
+  BatteryLow,
   ChevronDown,
   Copy,
+  FileText,
+  Folder,
+  FolderSearch,
+  History,
+  ImagePlus,
+  Library,
   Maximize2,
   MessageCircle,
+  MessageCirclePlus,
   Minimize2,
   Plus,
-  Send,
-  Settings2,
   Square,
+  Bot,
   Trash2,
   X,
 } from 'lucide-react';
@@ -30,20 +44,74 @@ import { type QiqiContext, type QiqiMessage } from './qiqiChat';
 import QiqiSettings from './QiqiSettings';
 import { useQiqiChat } from './useQiqiChat';
 import { useUpdateGuard } from './useUpdateGuard';
+import { LOCAL_USER_ID } from './localAccount';
+import { assistantAvatar } from './assistantConfig';
+import { activeReadingTools, readingTools } from './readingTools';
 import { useQiqiViewport } from './useQiqiViewport';
 import './qiqi.css';
 
 const QiqiAnswer = lazy(() => import('./QiqiAnswer'));
+
+async function compressChatImage(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error('无法读取该图片'));
+      element.src = url;
+    });
+    const maxEdge = 1024;
+    const scale = Math.min(1, maxEdge / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round((img.width || 1) * scale));
+    const height = Math.max(1, Math.round((img.height || 1) * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('图片处理不可用');
+    ctx.drawImage(img, 0, 0, width, height);
+    let dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+    if (dataUrl.length > 240 * 1024) dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+    if (dataUrl.length > 280 * 1024) throw new Error('图片压缩后仍过大，请换一张较小的图片');
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+function contextLabel(context: QiqiContext) {
+  if (context.scope === 'library') {
+    return `${context.libraryName || context.identity.libraryId}（整个库）`;
+  }
+  if (context.scope === 'folder') {
+    return `${context.identity.path}/`;
+  }
+  return `${context.identity.path}${context.snippet ? ` · L${context.line}` : ''}${context.note ? ' · 含批注' : ''}`;
+}
 function ContextPreview({ context, remove }: { context: QiqiContext; remove?: () => void }) {
+  const label = contextLabel(context);
+  const hasDetail = !!(context.snippet || context.note);
+  if (!hasDetail) {
+    return (
+      <div className="qiqi-context qiqi-context-chip">
+        {context.scope === 'folder' ? (
+          <Folder size={13} aria-hidden="true" />
+        ) : context.scope === 'library' ? (
+          <Library size={13} aria-hidden="true" />
+        ) : (
+          <FileText size={13} aria-hidden="true" />
+        )}
+        <span>{label}</span>
+      </div>
+    );
+  }
   return (
     <details className="qiqi-context">
       <summary>
-        <span>
-          {context.identity.path} · L{context.line}
-          {context.note ? ' · 含批注' : ''}
-        </span>
+        <span>{label}</span>
       </summary>
-      <pre>{context.snippet}</pre>
+      {context.snippet && <pre>{context.snippet}</pre>}
       {context.note && (
         <p>
           <strong>我的批注</strong>
@@ -93,7 +161,11 @@ function SaveReply({
         { type: 'save', item },
       )
     ) {
-      notify('已另存为本机批注，等待同步；原批注保留');
+      notify(
+        context.identity.userId === LOCAL_USER_ID
+          ? '已另存为本机批注；原批注保留'
+          : '已另存为本机批注，等待同步；原批注保留',
+      );
       close();
     }
   };
@@ -101,12 +173,16 @@ function SaveReply({
     <form className="qiqi-save" onSubmit={save}>
       <h3>另存为批注</h3>
       <ContextPreview context={context} />
-      <p>确认后保存到本机批注，点击「同步」后上传。原文和原批注保留。</p>
+      <p>
+        {context.identity.userId === LOCAL_USER_ID
+          ? '确认后保存在本机批注。原文和原批注保留。'
+          : '确认后保存到本机批注，点击「同步」后上传。原文和原批注保留。'}
+      </p>
       {context.snippet.length > 2000 && <p>批注引用保存这段内容的前 2000 字。</p>}
       <label>
         批注草稿
         <textarea
-          aria-label="七七批注草稿"
+          aria-label="阅读助手批注草稿"
           value={draft}
           rows={12}
           onChange={(event) => setDraft(event.target.value)}
@@ -141,6 +217,8 @@ export default function QiqiPanel({
 }) {
   const chat = useQiqiChat(userId);
   const { config, conversations, current, running, activity, error, storageError, setError } = chat;
+  const assistantName = config.name?.trim() || '阅读助手';
+  const avatar = assistantAvatar(config);
   const [open, setOpen] = useState(false);
   const [reading, setReading] = useState(launch.reading);
   const [expanded, setExpanded] = useState(false);
@@ -149,18 +227,39 @@ export default function QiqiPanel({
   const modal = !reading || expanded;
   const viewport = useQiqiViewport(open);
   const [settings, setSettings] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [input, setInput] = useState('');
+  const [pendingImages, setPendingImages] = useState<string[]>([]);
   const [context, setContext] = useState<QiqiContext>();
+  const activeTools = activeReadingTools(context);
   const [reply, setReply] = useState<{ context: QiqiContext; content: string }>();
+  const [summaryDraft, setSummaryDraft] = useState<QiqiMessage>();
   const [notice, setNotice] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string>();
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+  const closeDelete = () => {
+    setConfirmDelete(undefined);
+    setBatchMode(false);
+    setSelectedIds([]);
+  };
   const inform = (message: string) => {
     setNotice(message);
     notify(message);
   };
   const validSession = useRef(true);
   const dialogRef = useRef<HTMLElement>(null);
+  const attachShellRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [input, open, pickerOpen]);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const close = () => {
@@ -168,10 +267,56 @@ export default function QiqiPanel({
     setOpen(false);
     setMinimized(false);
     setSettings(false);
+    setPickerOpen(false);
+    setAttachMenuOpen(false);
+    setShowHistory(false);
+    setPendingImages([]);
     setReply(undefined);
-    setConfirmDelete(undefined);
+    closeDelete();
   };
   useDismissibleLayer(visible, close);
+  useEffect(() => {
+    if (open) return;
+    setSettings(false);
+    setPickerOpen(false);
+    setAttachMenuOpen(false);
+    setShowHistory(false);
+  }, [open]);
+  useEffect(() => {
+    if (!attachMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!attachShellRef.current?.contains(event.target as Node)) setAttachMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setAttachMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [attachMenuOpen]);
+  useEffect(() => {
+    const closeHandler = () => {
+      setOpen(false);
+      setMinimized(false);
+    };
+    window.addEventListener('codesip:close-qiqi', closeHandler);
+    return () => window.removeEventListener('codesip:close-qiqi', closeHandler);
+  }, []);
+  useEffect(() => {
+    const homeTabActive = visible && !reading && bottomControls === 'navigation';
+    window.dispatchEvent(new CustomEvent('codesip:qiqi-home-state', { detail: { open: homeTabActive } }));
+    return () => {
+      if (homeTabActive) {
+        window.dispatchEvent(new CustomEvent('codesip:qiqi-home-state', { detail: { open: false } }));
+      }
+    };
+  }, [visible, reading, bottomControls]);
   useEffect(() => {
     validSession.current = true;
     const cleanup = onPrivateDataCleared(() => {
@@ -179,6 +324,7 @@ export default function QiqiPanel({
       chat.stop();
       setOpen(false);
       setInput('');
+      setPendingImages([]);
       setContext(undefined);
       setReply(undefined);
     });
@@ -207,6 +353,8 @@ export default function QiqiPanel({
       }
       nearBottom.current = true;
     }
+    setPickerOpen(false);
+    setAttachMenuOpen(false);
     if (launch.context) {
       setContext(launch.context);
       setSettings(false);
@@ -222,12 +370,8 @@ export default function QiqiPanel({
   useEffect(() => {
     if (!visible) return;
     const previous = document.activeElement as HTMLElement | null;
-    // A reading question must not summon the mobile keyboard or scroll the source.
-    const frame = requestAnimationFrame(() =>
-      (modal ? inputRef.current || dialogRef.current : dialogRef.current)?.focus({
-        preventScroll: true,
-      }),
-    );
+    // Do not auto-focus the textarea on open so mobile users are not forced into the soft keyboard.
+    const frame = requestAnimationFrame(() => dialogRef.current?.focus({ preventScroll: true }));
     const key = (event: KeyboardEvent) => {
       if (!modal || event.key !== 'Tab') return;
       const focusable = Array.from(
@@ -264,12 +408,14 @@ export default function QiqiPanel({
   }, [current.messages, visible, current.id, settings, reply]);
   useUpdateGuard(
     running
-      ? '七七正在回答，请先停止生成'
+      ? '阅读助手正在回答，请先停止生成'
       : input.trim()
-        ? '七七的消息需发送或清空'
+        ? '阅读助手的消息需发送或清空'
         : open && reply
-          ? '请先保存或关闭七七批注草稿'
-          : undefined,
+          ? '请先保存或关闭阅读助手批注草稿'
+          : open && summaryDraft !== undefined
+            ? '请先保存或放弃阅读总结草稿'
+            : undefined,
   );
   useEffect(() => {
     const removed = (event: Event) => {
@@ -284,27 +430,35 @@ export default function QiqiPanel({
     return () => window.removeEventListener('codesip:library-removed', removed);
   }, [userId]);
   useEffect(() => {
-    const changed = () => setContext(currentQiqiReadingContext(userId));
+    const changed = () => {
+      setContext(currentQiqiReadingContext(userId));
+    };
     window.addEventListener(readingContextChanged, changed);
     return () => window.removeEventListener(readingContextChanged, changed);
   }, [userId]);
   const newChat = () => {
+    const alreadyFresh = current.messages.length === 0 && !settings && !reply && !pickerOpen;
     if (!chat.newChat()) return;
     setSettings(false);
+    setPickerOpen(false);
+    setAttachMenuOpen(false);
     setInput('');
+    setPendingImages([]);
     setContext(currentQiqiReadingContext(userId));
     setError('');
     setReply(undefined);
-    setNotice('');
-    setConfirmDelete(undefined);
+    setNotice(alreadyFresh ? '当前已是新对话' : '');
+    closeDelete();
     nearBottom.current = true;
   };
   const generate = (history: QiqiMessage[]) => {
     try {
       if (!chat.generate(history)) return;
       setInput('');
+      setPendingImages([]);
+      setAttachMenuOpen(false);
       setNotice('');
-      setConfirmDelete(undefined);
+      closeDelete();
       nearBottom.current = true;
     } catch {
       setSettings(true);
@@ -313,14 +467,16 @@ export default function QiqiPanel({
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!input.trim() || running) return;
+    if ((!input.trim() && !pendingImages.length) || running) return;
     if (current.messages.length >= 80) {
       setError('这段对话已较长，请新建对话后继续');
       return;
     }
+    const text = input.trim() || '请查看附带的图片';
+    const images = pendingImages.length ? pendingImages.slice(0, 3) : undefined;
     void generate([
       ...current.messages,
-      { id: crypto.randomUUID(), role: 'user', content: input.trim(), context },
+      { id: crypto.randomUUID(), role: 'user', content: text, context, images },
     ]);
   };
   const retry = () => {
@@ -334,7 +490,7 @@ export default function QiqiPanel({
       {open &&
         createPortal(
           <div
-            className={`qiqi-scrim ${reading ? 'qiqi-reading' : ''} ${expanded ? 'qiqi-expanded' : ''} ${viewport.keyboardOpen ? 'qiqi-keyboard' : ''}`}
+            className={`qiqi-scrim ${reading ? 'qiqi-reading' : ''} ${!reading && bottomControls === 'navigation' ? 'qiqi-home-tab' : ''} ${expanded ? 'qiqi-expanded' : ''} ${viewport.keyboardOpen ? 'qiqi-keyboard' : ''}`}
             style={viewport.style}
             hidden={minimized}
             onClick={modal ? close : undefined}
@@ -344,35 +500,67 @@ export default function QiqiPanel({
               className="qiqi-panel"
               role="dialog"
               aria-modal={modal}
-              aria-label="七七"
+              aria-label="阅读助手"
               tabIndex={-1}
               onClick={(event) => event.stopPropagation()}
             >
               <header className="qiqi-header">
-                <div>
-                  <strong>七七</strong>
-                  <span>{running ? activity || '正在回答…' : config.model || '阅读助手'}</span>
-                </div>
                 <button
                   type="button"
-                  className="icon-button"
-                  aria-label="新建七七对话"
-                  disabled={running}
-                  onClick={newChat}
-                >
-                  <Plus size={18} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="七七 API 设置"
+                  className="qiqi-assistant-identity"
+                  aria-label="阅读助手 API 设置"
+                  title={config.model ? `配置阅读助手 · ${config.model}` : '配置阅读助手'}
                   disabled={running}
                   onClick={() => {
                     setReply(undefined);
+                    setPickerOpen(false);
+                    setAttachMenuOpen(false);
+                    setShowHistory(false);
                     setSettings(!settings);
                   }}
                 >
-                  <Settings2 size={18} />
+                  {avatar ? <img src={avatar} alt="" /> : <Bot size={24} aria-hidden="true" />}
+                  <strong>{assistantName}</strong>
+                  {running ? (
+                    <span className="qiqi-assistant-status">
+                      <BatteryCharging size={14} className="qiqi-battery charging" aria-hidden="true" />
+                      <span>{activity || '思考中…'}</span>
+                    </span>
+                  ) : config.model ? (
+                    <BatteryFull size={16} className="qiqi-battery full qiqi-battery-only" aria-hidden="true" />
+                  ) : (
+                    <span className="qiqi-assistant-status">
+                      <BatteryLow size={14} className="qiqi-battery low" aria-hidden="true" />
+                      <span>待配置</span>
+                    </span>
+                  )}
+                </button>
+                {modal && (
+                  <button
+                    type="button"
+                    className={showHistory ? 'icon-button toggled' : 'icon-button'}
+                    aria-label="历史对话"
+                    aria-expanded={showHistory}
+                    title="历史对话"
+                    disabled={running}
+                    onClick={() => {
+                      setSettings(false);
+                      setReply(undefined);
+                      setShowHistory((prev) => !prev);
+                    }}
+                  >
+                    <History size={18} aria-hidden="true" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="新建阅读助手对话"
+                  title="新对话"
+                  disabled={running}
+                  onClick={newChat}
+                >
+                  <MessageCirclePlus size={19} aria-hidden="true" />
                 </button>
                 {reading && (
                   <>
@@ -382,7 +570,7 @@ export default function QiqiPanel({
                       aria-label={expanded ? '返回半屏对话' : '展开完整对话'}
                       onClick={() => {
                         setExpanded(!expanded);
-                        setConfirmDelete(undefined);
+                        closeDelete();
                       }}
                     >
                       {expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
@@ -390,14 +578,14 @@ export default function QiqiPanel({
                     <button
                       type="button"
                       className="icon-button"
-                      aria-label="收起七七"
+                      aria-label="收起阅读助手"
                       onClick={() => setMinimized(true)}
                     >
                       <ChevronDown size={19} />
                     </button>
                   </>
                 )}
-                <button type="button" className="icon-button" aria-label="关闭七七" onClick={close}>
+                <button type="button" className="icon-button qiqi-close-btn" aria-label="关闭阅读助手" onClick={close}>
                   <X size={19} />
                 </button>
               </header>
@@ -422,18 +610,31 @@ export default function QiqiPanel({
                   notify={inform}
                   close={() => setReply(undefined)}
                 />
+              ) : pickerOpen ? (
+                <QiqiContextPicker
+                  userId={userId}
+                  preferredLibraryId={context?.identity.libraryId || currentQiqiReadingContext(userId)?.identity.libraryId}
+                  currentContext={context}
+                  onSelect={(picked) => {
+                    setContext(picked);
+                    setPickerOpen(false);
+                    setAttachMenuOpen(false);
+                    setError('');
+                  }}
+                  close={() => setPickerOpen(false)}
+                />
               ) : (
                 <>
-                  <div className="qiqi-history" hidden={!modal}>
+                  <div className="qiqi-history" hidden={!modal || !showHistory}>
                     <label>
                       对话
                       <select
-                        aria-label="七七对话记录"
+                        aria-label="阅读助手对话记录"
                         value={current.id}
                         disabled={running}
                         onChange={(event) => {
                           chat.selectChat(event.target.value);
-                          setConfirmDelete(undefined);
+                          closeDelete();
                           setNotice('');
                           setInput('');
                           setContext(currentQiqiReadingContext(userId));
@@ -451,38 +652,146 @@ export default function QiqiPanel({
                     <button
                       type="button"
                       className="icon-button"
-                      aria-label="删除当前七七对话"
+                      aria-label="删除当前阅读助手对话"
                       disabled={running}
-                      onClick={() => setConfirmDelete(current.id)}
+                      onClick={() => {
+                        setBatchMode(false);
+                        setSelectedIds([]);
+                        setConfirmDelete(current.id);
+                      }}
                     >
                       <Trash2 size={16} />
                     </button>
                   </div>
-                  {confirmDelete === current.id && (
-                    <div className="qiqi-delete">
-                      <span>删除这段本机对话？</span>
-                      <button type="button" onClick={() => setConfirmDelete(undefined)}>
-                        取消
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (confirmDelete) chat.deleteChat(confirmDelete);
-                          setInput('');
-                          setContext(currentQiqiReadingContext(userId));
-                          setError('');
-                          setConfirmDelete(undefined);
-                        }}
-                      >
-                        确认删除对话
-                      </button>
-                    </div>
-                  )}
-                  <div
-                    ref={logRef}
-                    className="qiqi-log"
-                    role="log"
-                    aria-label="七七对话"
+                  <div className="qiqi-body">
+                    {confirmDelete === current.id && (
+                      <div className="qiqi-delete-popover" onClick={closeDelete}>
+                        <div
+                          className="qiqi-delete-card"
+                          role="dialog"
+                          aria-label={batchMode ? '批量删除对话' : '删除对话'}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <div className="qiqi-delete-head">
+                            <strong>
+                              <Trash2 size={15} aria-hidden="true" />
+                              {batchMode ? '批量删除对话' : '删除对话'}
+                            </strong>
+                            {!batchMode && conversations.length > 1 && (
+                              <button
+                                type="button"
+                                className="qiqi-delete-switch"
+                                onClick={() => {
+                                  setBatchMode(true);
+                                  setSelectedIds([current.id]);
+                                }}
+                              >
+                                批量删除
+                              </button>
+                            )}
+                            {batchMode && (
+                              <button
+                                type="button"
+                                className="qiqi-delete-switch"
+                                onClick={() =>
+                                  setSelectedIds((prev) =>
+                                    prev.length === conversations.length
+                                      ? []
+                                      : conversations.map((item) => item.id),
+                                  )
+                                }
+                              >
+                                {selectedIds.length === conversations.length ? '取消全选' : '全选'}
+                              </button>
+                            )}
+                          </div>
+                          {!batchMode ? (
+                            <>
+                              <p className="qiqi-delete-desc">
+                                将删除「{current.title}」，本机记录删除后不可恢复。
+                              </p>
+                              <div className="qiqi-delete-actions">
+                                <button
+                                  type="button"
+                                  className="qiqi-delete-cancel"
+                                  onClick={closeDelete}
+                                >
+                                  取消
+                                </button>
+                                <button
+                                  type="button"
+                                  className="qiqi-delete-confirm"
+                                  onClick={() => {
+                                    if (confirmDelete) chat.deleteChat(confirmDelete);
+                                    setInput('');
+                                    setContext(currentQiqiReadingContext(userId));
+                                    setError('');
+                                    closeDelete();
+                                  }}
+                                >
+                                  确认删除对话
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="qiqi-batch-list">
+                                {conversations.map((item) => {
+                                  const checked = selectedIds.includes(item.id);
+                                  return (
+                                    <label key={item.id} className="qiqi-batch-item">
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() =>
+                                          setSelectedIds((prev) =>
+                                            checked
+                                              ? prev.filter((id) => id !== item.id)
+                                              : [...prev, item.id],
+                                          )
+                                        }
+                                      />
+                                      <span className="qiqi-batch-title">{item.title}</span>
+                                      <span className="qiqi-batch-count">
+                                        {item.messages.length} 条消息
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                              <div className="qiqi-delete-actions">
+                                <button
+                                  type="button"
+                                  className="qiqi-delete-cancel"
+                                  onClick={closeDelete}
+                                >
+                                  取消
+                                </button>
+                                <button
+                                  type="button"
+                                  className="qiqi-delete-confirm"
+                                  disabled={!selectedIds.length}
+                                  onClick={() => {
+                                    chat.deleteChats(selectedIds);
+                                    setInput('');
+                                    setContext(currentQiqiReadingContext(userId));
+                                    setError('');
+                                    closeDelete();
+                                  }}
+                                >
+                                  删除所选 ({selectedIds.length})
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    <div
+                      ref={logRef}
+                      className="qiqi-log"
+                      role="log"
+                    aria-label="阅读助手对话"
                     aria-live="polite"
                     aria-relevant="additions"
                     onScroll={() => {
@@ -490,9 +799,28 @@ export default function QiqiPanel({
                       nearBottom.current = log.scrollHeight - log.clientHeight - log.scrollTop < 80;
                     }}
                   >
+                    {activeTools.length > 0 && (
+                      <details className="qiqi-context qiqi-toolbox">
+                        <summary>阅读工具 · {activeTools.length}</summary>
+                        <ul>
+                          {activeTools.map((name) => (
+                            <li key={name}>
+                              {readingTools[name]}
+                              {name.startsWith('propose_') ? ' · 确认后保存' : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
                     {!current.messages.length && (
                       <div className="qiqi-empty">
-                        <MessageCircle size={30} />
+                        {avatar ? (
+                          <img className="qiqi-empty-avatar" src={avatar} alt="" />
+                        ) : (
+                          <div className="qiqi-empty-icon">
+                            <MessageCircle size={22} aria-hidden="true" />
+                          </div>
+                        )}
                         <h3>一起读懂这一段</h3>
                         <p>
                           {reading
@@ -503,18 +831,48 @@ export default function QiqiPanel({
                     )}
                     {current.messages.map((message) => (
                       <article key={message.id} className={`qiqi-message qiqi-${message.role}`}>
-                        <strong>{message.role === 'user' ? '你' : '七七'}</strong>
+                        <strong>{message.role === 'user' ? '你' : assistantName}</strong>
                         {message.context && <ContextPreview context={message.context} />}
                         {message.role === 'user' ? (
-                          <p className="qiqi-user-text">{message.content}</p>
+                          <>
+                            {!!message.images?.length && (
+                              <div className="qiqi-message-images">
+                                {message.images.map((src, index) => (
+                                  <img key={index} src={src} alt={`附件图片 ${index + 1}`} />
+                                ))}
+                              </div>
+                            )}
+                            <p className="qiqi-user-text">{message.content}</p>
+                          </>
                         ) : (
                           <div className="qiqi-answer">
+                            {!!message.steps?.length && (
+                              <details className="qiqi-trace qiqi-steps">
+                                <summary>已查阅 · {message.steps.length} 步</summary>
+                                <ol>
+                                  {message.steps.map((step, index) => (
+                                    <li key={index}>{step}</li>
+                                  ))}
+                                </ol>
+                              </details>
+                            )}
+                            {!!message.reasoning && (
+                              <details className="qiqi-trace qiqi-reasoning">
+                                <summary>
+                                  {running && message === last && !message.content
+                                    ? '思考中…'
+                                    : '思考过程'}
+                                </summary>
+                                <pre>{message.reasoning}</pre>
+                              </details>
+                            )}
                             <Suspense fallback={<p>{message.content || '正在思考…'}</p>}>
                               <QiqiAnswer
                                 content={
                                   message.content ||
                                   (running && message === last ? '正在思考…' : '没有接收到文字')
                                 }
+                                streaming={running && message === last}
                               />
                             </Suspense>
                           </div>
@@ -542,7 +900,10 @@ export default function QiqiPanel({
                                   <Copy size={13} />
                                   复制
                                 </button>
-                                {message.context && (
+                                {message.context &&
+                                  message.context.scope !== 'folder' &&
+                                  message.context.scope !== 'library' &&
+                                  message.context.identity.path && (
                                   <button
                                     type="button"
                                     disabled={running}
@@ -556,6 +917,14 @@ export default function QiqiPanel({
                                     另存为批注
                                   </button>
                                 )}
+                                {chat.summaryReady && message.id === last?.id && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSummaryDraft(message)}
+                                  >
+                                    预览阅读总结
+                                  </button>
+                                )}
                               </div>
                             )}
                           </>
@@ -563,6 +932,18 @@ export default function QiqiPanel({
                       </article>
                     ))}
                   </div>
+                  </div>
+                  {chat.createNoteProposal && !running && (
+                    <QiqiCreateNotePreview
+                      proposal={chat.createNoteProposal}
+                      close={chat.dismissCreateNoteProposal}
+                      openNote={(libraryId, notePath) => {
+                        close();
+                        location.hash = `#notes/${libraryId}?file=${encodeURIComponent(notePath)}`;
+                      }}
+                      notify={inform}
+                    />
+                  )}
                   {chat.proposal && !running && (
                     <QiqiEditPreview
                       proposal={chat.proposal}
@@ -570,85 +951,190 @@ export default function QiqiPanel({
                       notify={inform}
                     />
                   )}
-                  <form className="qiqi-composer" onSubmit={submit}>
-                    {notice && <p role="status">{notice}</p>}
-                    {storageError && <p role="status">{storageError}</p>}
-                    {error && <p role="alert">{error}</p>}
-                    {!running && last?.role === 'assistant' && last.status !== 'complete' && (
-                      <button type="button" className="qiqi-retry" onClick={retry}>
-                        重试回答
-                      </button>
-                    )}
-                    {context && (
-                      <div className="qiqi-pending-context">
-                        <ContextPreview context={context} remove={() => setContext(undefined)} />
+                  {(chat.annotationProposal || chat.savedAnnotationProposal) && !running && (
+                    <QiqiAnnotationPreview
+                      proposal={chat.annotationProposal || chat.savedAnnotationProposal}
+                      saved={!chat.annotationProposal && !!chat.savedAnnotationProposal}
+                      confirm={chat.saveAnnotationProposal}
+                      discard={chat.dismissAnnotationProposal}
+                      undo={chat.undoSavedAnnotation}
+                    />
+                  )}
+                  {summaryDraft !== undefined && (
+                    <QiqiSummaryPreview
+                      context={summaryDraft.context}
+                      content={summaryDraft.content}
+                      close={() => {
+                        setSummaryDraft(undefined);
+                        chat.dismissSummary();
+                      }}
+                      notify={inform}
+                    />
+                  )}
+                  <div className="qiqi-composer-shell" ref={attachShellRef}>
+                    {attachMenuOpen && (
+                      <div className="qiqi-attach-menu" role="menu" aria-label="附加内容或阅读范围">
                         <button
                           type="button"
-                          aria-label="移除七七引用"
-                          onClick={() => setContext(undefined)}
+                          role="menuitem"
+                          disabled={running || pendingImages.length >= 3}
+                          onClick={() => {
+                            setAttachMenuOpen(false);
+                            imageInputRef.current?.click();
+                          }}
                         >
-                          <X size={15} />
+                          <ImagePlus size={16} aria-hidden="true" />
+                          <span>添加图片</span>
                         </button>
-                      </div>
-                    )}
-                    {context?.sourceHash && (
-                      <p className="qiqi-context-hint">已关联当前文件，可按需查阅本项目</p>
-                    )}
-                    {context && (
-                      <div className="qiqi-prompts">
-                        {['解释这段内容', '帮我改写并说明理由', '检查我的理解'].map((prompt) => (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={running}
+                          onClick={() => {
+                            setAttachMenuOpen(false);
+                            setPickerOpen(true);
+                          }}
+                        >
+                          <FolderSearch size={16} aria-hidden="true" />
+                          <span>选择文件 / 文件夹</span>
+                        </button>
+                        {reading && !context && (
                           <button
-                            key={prompt}
                             type="button"
+                            role="menuitem"
                             disabled={running}
                             onClick={() => {
-                              setInput(prompt);
-                              inputRef.current?.focus();
+                              setAttachMenuOpen(false);
+                              const live = currentQiqiReadingContext(userId);
+                              if (live) setContext(live);
                             }}
                           >
-                            {prompt}
+                            <FileText size={16} aria-hidden="true" />
+                            <span>关联当前文件</span>
                           </button>
-                        ))}
+                        )}
                       </div>
                     )}
-                    <textarea
-                      ref={inputRef}
-                      aria-label="给七七的消息"
-                      placeholder="问问七七…"
-                      rows={reading && !expanded ? 2 : 3}
-                      maxLength={20000}
-                      value={input}
-                      onChange={(event) => setInput(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (
-                          (event.ctrlKey || event.metaKey) &&
-                          event.key === 'Enter' &&
-                          !event.nativeEvent.isComposing
-                        ) {
-                          event.preventDefault();
-                          submit(event);
-                        }
-                      }}
-                    />
-                    <div className="qiqi-send">
-                      <span>{context ? '当前文件 · 同项目关联内容' : 'Ctrl / ⌘ + Enter 发送'}</span>
-                      {running ? (
-                        <button
-                          type="button"
-                          className="button secondary"
-                          onClick={() => chat.stop()}
-                        >
-                          <Square size={14} />
-                          停止生成
-                        </button>
-                      ) : (
-                        <button className="button primary" disabled={!input.trim()}>
-                          <Send size={14} />
-                          发送
+                    <form className="qiqi-composer" onSubmit={submit}>
+                      {notice && <p role="status">{notice}</p>}
+                      {storageError && <p role="status">{storageError}</p>}
+                      {error && <p role="alert">{error}</p>}
+                      {!running && last?.role === 'assistant' && last.status !== 'complete' && (
+                        <button type="button" className="qiqi-retry" onClick={retry}>
+                          重试回答
                         </button>
                       )}
-                    </div>
-                  </form>
+                      {context && (
+                        <div className="qiqi-pending-context">
+                          <ContextPreview context={context} />
+                          <button
+                            type="button"
+                            aria-label="移除阅读助手引用"
+                            onClick={() => setContext(undefined)}
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
+                      )}
+                      {pendingImages.length > 0 && (
+                        <div className="qiqi-pending-images" aria-label="待发送图片">
+                          {pendingImages.map((src, index) => (
+                            <div key={index} className="qiqi-pending-thumb">
+                              <img src={src} alt={`待发送图片 ${index + 1}`} />
+                              <button
+                                type="button"
+                                aria-label={`移除图片 ${index + 1}`}
+                                onClick={() =>
+                                  setPendingImages((prev) => prev.filter((_, i) => i !== index))
+                                }
+                              >
+                                <X size={12} aria-hidden="true" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <input
+                        ref={imageInputRef}
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        hidden
+                        onChange={async (event) => {
+                          const files = Array.from(event.target.files || []);
+                          event.target.value = '';
+                          if (!files.length) return;
+                          const remain = 3 - pendingImages.length;
+                          if (remain <= 0) {
+                            setError('每次最多附带 3 张图片');
+                            return;
+                          }
+                          try {
+                            const next: string[] = [];
+                            for (const file of files.slice(0, remain))
+                              next.push(await compressChatImage(file));
+                            setPendingImages((prev) => [...prev, ...next].slice(0, 3));
+                            setError('');
+                          } catch (cause) {
+                            setError(cause instanceof Error ? cause.message : '图片添加失败');
+                          }
+                        }}
+                      />
+                      <div className="qiqi-input-box">
+                        <button
+                          type="button"
+                          className={`qiqi-image-btn${attachMenuOpen ? ' open' : ''}`}
+                          aria-label="添加附件或范围"
+                          aria-haspopup="menu"
+                          aria-expanded={attachMenuOpen}
+                          title="添加图片或选择范围"
+                          disabled={running}
+                          onClick={() => setAttachMenuOpen((prev) => !prev)}
+                        >
+                          <Plus size={20} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                        <textarea
+                          ref={inputRef}
+                          aria-label="给阅读助手的消息"
+                          placeholder={`问问 ${assistantName}…`}
+                          rows={1}
+                          maxLength={20000}
+                          value={input}
+                          onChange={(event) => setInput(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (
+                              (event.ctrlKey || event.metaKey) &&
+                              event.key === 'Enter' &&
+                              !event.nativeEvent.isComposing
+                            ) {
+                              event.preventDefault();
+                              submit(event);
+                            }
+                          }}
+                        />
+                        {running ? (
+                          <button
+                            type="button"
+                            className="qiqi-send-btn qiqi-stop-btn"
+                            aria-label="停止生成"
+                            title="停止生成"
+                            onClick={() => chat.stop()}
+                          >
+                            <Square size={14} aria-hidden="true" />
+                          </button>
+                        ) : (
+                          <button
+                            className="qiqi-send-btn"
+                            aria-label="发送"
+                            title="发送"
+                            disabled={!input.trim() && !pendingImages.length}
+                          >
+                            <ArrowUp size={17} strokeWidth={2.2} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </form>
+                  </div>
                 </>
               )}
             </section>
@@ -661,13 +1147,13 @@ export default function QiqiPanel({
           <div
             className={`qiqi-island${bottomControls ? ` qiqi-above-${bottomControls}` : ''}`}
             role="region"
-            aria-label="七七阅读助手"
+            aria-label="阅读助手浮窗"
             style={viewport.style}
           >
             <div className="qiqi-island-actions">
-              <button type="button" aria-label="展开七七" onClick={() => setMinimized(false)}>
+              <button type="button" aria-label="展开阅读助手" onClick={() => setMinimized(false)}>
                 <MessageCircle size={17} />
-                <span>七七</span>
+                <span>{assistantName}</span>
                 <small>
                   {running
                     ? '正在回答…'
@@ -678,7 +1164,7 @@ export default function QiqiPanel({
                         : '继续对话'}
                 </small>
               </button>
-              <button type="button" aria-label="关闭七七" onClick={close}>
+              <button type="button" aria-label="关闭阅读助手" onClick={close}>
                 <X size={16} />
               </button>
             </div>

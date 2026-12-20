@@ -47,6 +47,9 @@ export default function GlassEffects() {
       touch = matchMedia('(hover: none), (pointer: coarse)');
     const chromium =
       /Chrome|Chromium|Edg\//.test(navigator.userAgent) && !/Firefox/.test(navigator.userAgent);
+    // WebView2 host: SVG backdrop refraction forces grayscale text on composited layers.
+    const desktop = !!(window as unknown as { chrome?: { webview?: unknown } }).chrome?.webview;
+    document.documentElement.classList.toggle('desktop', desktop);
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('aria-hidden', 'true');
     Object.assign(svg.style, { position: 'fixed', width: '0', height: '0', pointerEvents: 'none' });
@@ -90,7 +93,7 @@ export default function GlassEffects() {
         const key = `${Math.ceil(rect.width)}:${Math.ceil(rect.height)}:${flat}`;
         if (size === key) return;
         size = key;
-        if (chromium && CSS.supports('backdrop-filter', 'url(#codesip-probe)') && !flat) {
+        if (chromium && !desktop && CSS.supports('backdrop-filter', 'url(#codesip-probe)') && !flat) {
           const map = displacementMap(
             rect.width,
             rect.height,
@@ -100,7 +103,7 @@ export default function GlassEffects() {
           image.setAttribute('width', String(Math.ceil(rect.width)));
           image.setAttribute('height', String(Math.ceil(rect.height)));
           displacement.setAttribute('scale', String(map.scale));
-          el.style.setProperty('--glass-filter', `url(#${id}) blur(.35px)`);
+          el.style.setProperty('--glass-filter', `url(#${id})`);
           el.dataset.optics = 'refraction';
         } else {
           el.style.setProperty('--glass-filter', flat ? 'none' : 'blur(14px)');

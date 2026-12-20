@@ -3,6 +3,7 @@ export interface ReaderIdentity {
   libraryId: string;
   path: string;
 }
+import { forgetNative } from './mobile/nativeStorage';
 export function readerKey(kind: string, identity: ReaderIdentity) {
   return `codesip:${kind}:v2:${identity.userId}:${identity.libraryId}:${encodeURIComponent(identity.path)}`;
 }
@@ -47,7 +48,9 @@ export function removeLibraryReaderData(userId: string, libraryId: string) {
       key === snapshotKey(userId, libraryId) ||
       key === `codesip:reading:${userId}:${libraryId}` ||
       key === `codesip:reading:${libraryId}`
-    )
+    ) {
       localStorage.removeItem(key);
+      forgetNative(key);
+    }
   }
 }

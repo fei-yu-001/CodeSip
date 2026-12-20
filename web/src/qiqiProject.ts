@@ -14,6 +14,7 @@ export interface QiqiProjectTools {
     lineCount: number,
     signal: AbortSignal,
   ) => Promise<string>;
+  resolveNoteLinks: (path: string, signal: AbortSignal) => Promise<string>;
 }
 interface ProjectAccess {
   manifest: () => Promise<Manifest | undefined>;
@@ -21,6 +22,19 @@ interface ProjectAccess {
   generation: () => number;
 }
 const maxFileBytes = 1024 * 1024;
+export async function annotationQuote(
+  project: QiqiProjectTools, path: string, line: number, snippet: string, signal: AbortSignal,
+) {
+  const result = JSON.parse(await project.readFile(path, line, 20, signal)) as { text: string };
+  const lines = result.text.split('\n').map((value) => value.replace(/^\d+: /, ''));
+  const normalize = (value: string) => value.replace(/\s+/g, ' ').trim();
+  const first = normalize(lines[0]);
+  const quote = snippet.trim() || lines[0].trim();
+  const offset = normalize(lines.join('\n')).indexOf(normalize(quote));
+  if (!first || offset < 0 || offset >= first.length)
+    throw new Error('引用内容与该行原文不匹配，请重新读取后再提议批注');
+  return quote.slice(0, 2000);
+}
 function pageOffset(offset: number) {
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('目录分页位置不正确');
 }
@@ -51,6 +65,7 @@ export function qiqiProjectTools(context: QiqiContext, access?: ProjectAccess): 
     },
     generation: cacheGeneration,
   };
+  const isCollectionScope = context.scope === 'folder' || context.scope === 'library';
   const generation = source.generation();
   let revision: number | undefined;
   function alive(signal: AbortSignal) {
@@ -59,13 +74,15 @@ export function qiqiProjectTools(context: QiqiContext, access?: ProjectAccess): 
   }
   async function directory(signal: AbortSignal) {
     alive(signal);
-    if (!/^[a-f0-9]{64}$/.test(sourceHash || '')) throw new Error('请先打开要阅读的文件');
+    if (!isCollectionScope && !/^[a-f0-9]{64}$/.test(sourceHash || ''))
+      throw new Error('请先打开要阅读的文件');
     const manifest = await source.manifest();
     alive(signal);
     if (
       !manifest ||
       manifest.library.id !== identity.libraryId ||
-      manifest.files.find((file) => file.path === identity.path)?.hash !== sourceHash ||
+      (!isCollectionScope &&
+        manifest.files.find((file) => file.path === identity.path)?.hash !== sourceHash) ||
       (revision !== undefined && manifest.library.revision !== revision)
     )
       throw new Error('原文版本已变化或项目已移除，请重新打开文件后提问');
@@ -113,6 +130,94 @@ export function qiqiProjectTools(context: QiqiContext, access?: ProjectAccess): 
         sourceVersion: entry.hash,
         edition: context.editable && path === identity.path ? '当前编辑版（如有）' : '原文',
         ...referenceLines(await read(entry, signal), startLine, lineCount),
+      });
+    },
+    async resolveNoteLinks(path, signal) {
+      const manifest = await directory(signal);
+      const target = manifest.files.find((file) => file.path === path);
+      if (!target || !target.isText || !/\.(md|markdown|mdown|markdn)$/i.test(path))
+        throw new Error('该路径不是当前项目中的 Markdown 笔记');
+      const markdown = manifest.files.filter(
+        (file) => file.isText && /\.(md|markdown|mdown|markdn)$/i.test(file.path),
+      );
+      const targetText = await read(target, signal);
+      const stripCode = (value: string) =>
+        value
+          .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`]*`/g, (code) => code.replace(/[^\r\n]/g, ' '));
+      const linksIn = (value: string) => {
+        const output: string[] = [];
+        const regex = /!?\[\[([^|\]#]+)(?:#[^\]]*)?(?:\|[^\]]*)?\]\]/g;
+        let match: RegExpExecArray | null;
+        while ((match = regex.exec(value))) output.push(match[1].trim());
+        return output;
+      };
+      const resolve = (source: string, link: string): string | undefined => {
+        let decoded = link;
+        try {
+          decoded = decodeURIComponent(link);
+        } catch {
+          /* Keep malformed escapes literal. */
+        }
+        const parent = source.includes('/') ? source.slice(0, source.lastIndexOf('/') + 1) : '';
+        const normalize = (value: string) => {
+          const parts: string[] = [];
+          for (const part of value.split('/')) {
+            if (part === '..') parts.pop();
+            else if (part && part !== '.') parts.push(part);
+          }
+          return parts.join('/');
+        };
+        const candidates = [normalize(parent + decoded), normalize(decoded)];
+        for (const candidate of candidates)
+          for (const path of [candidate, `${candidate}.md`])
+            if (manifest.files.some((file) => file.path === path)) return path;
+        const basename = decoded.split('/').at(-1);
+        const matches = markdown
+          .map((file) => file.path)
+          .filter(
+            (path) =>
+              path.split('/').at(-1) === basename || path.split('/').at(-1) === `${basename}.md`,
+          );
+        return matches.length === 1 ? matches[0] : undefined;
+      };
+      const outgoing = [...new Set(linksIn(stripCode(targetText)))]
+        .map((link) => ({ link, path: resolve(path, link) }))
+        .filter((item) => item.path);
+      const incoming: { path: string; line: number; link: string }[] = [];
+      let scanned = 0;
+      let bytes = 0;
+      const unavailable: string[] = [];
+      for (const file of markdown) {
+        signal.throwIfAborted();
+        if (file.path === path) continue;
+        if (scanned >= 120 || bytes >= 2 * 1024 * 1024) break;
+        scanned++;
+        try {
+          const text = await read(file, signal);
+          bytes += text.length;
+          const lines = stripCode(text).split(/\r\n|\r|\n/);
+          for (let index = 0; index < lines.length; index++) {
+            for (const link of linksIn(lines[index])) {
+              const resolved = resolve(file.path, link);
+              if (resolved === path && !incoming.some((item) => item.path === file.path))
+                incoming.push({ path: file.path, line: index + 1, link });
+            }
+          }
+        } catch {
+          await directory(signal);
+          unavailable.push(file.path);
+        }
+      }
+      await directory(signal);
+      return JSON.stringify({
+        path,
+        outgoing,
+        incoming: incoming.slice(0, 200),
+        scannedFiles: scanned,
+        totalFiles: markdown.length,
+        truncated: scanned < markdown.length - 1,
+        unavailable,
+        note: '双链结果是导航线索，读取目标内容前仍需使用 read_project_file 核对。',
       });
     },
     async search(query, offset, signal) {

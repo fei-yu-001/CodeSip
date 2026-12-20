@@ -7,6 +7,39 @@
 .import-dialog .dropzone strong {
   overflow-wrap: anywhere;
 }
+.local-import-scrim .modal,
+.local-import-scrim .import-dialog {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.local-import-scrim .import-dialog > fieldset {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+}
+.local-import-scrim .import-dialog > .button {
+  flex-shrink: 0;
+  margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .local-import-scrim .modal {
+    padding: 16px;
+    max-height: calc(100dvh - 32px);
+  }
+  .local-import-scrim .modal > header {
+    margin-bottom: 12px;
+  }
+  .local-import-scrim .dropzone {
+    min-height: 100px;
+    padding: 12px;
+    gap: 6px;
+  }
+  .local-import-scrim .modal .field {
+    margin-bottom: 12px;
+  }
+}
 .import-conflicts {
   padding: 12px;
   border: 1px solid var(--border);
@@ -30,4 +63,19 @@
 .tree-folder-import {
   margin-inline-start: auto;
   flex: 0 0 auto;
+}
+
+.lan-sync {
+  overflow-wrap: anywhere;
+}
+.lan-sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.lan-sync-actions .button {
+  flex: 1 0 auto;
+}
+.lan-transfer .button {
+  flex-basis: 166px;
 }

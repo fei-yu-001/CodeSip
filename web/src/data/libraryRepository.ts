@@ -3,6 +3,12 @@ import { HttpError } from './http';
 import { cacheGeneration } from './session';
 import { cached, save, cacheAccess, cacheDatabase } from './localCache';
 import { abortError } from './abort';
+import { isLocalUser } from '../localAccount';
+import {
+  drainNativeWrites, persistNative, forgetNative, nativeStorage, storageRecordName,
+} from '../mobile/nativeStorage';
+import { readNativeBlob } from '../mobile/nativeBlobs';
+import { serverApiUrl } from '../serverSettings';
 import type { LibraryListing } from './libraryCatalog';
 export const manifestKey = (user: User, id: string) => `${user.id}:manifest:${id}`;
 const blobKey = (user: User, id: string, hash: string) => `${user.id}:blob:${id}:${hash}`;
@@ -18,12 +24,35 @@ export async function fileBlob(
   const generation = cacheGeneration();
   const hit = await cached<Blob>(blobKey(user, id, entry.hash)).catch(() => undefined);
   if (signal?.aborted) throw abortError(signal);
-  if (hit) return hit;
-  if (!network) throw new Error('这份文件尚未保存离线副本，请联网后打开');
+  if (hit instanceof Blob && hit.size === entry.size)
+    return hit.type === entry.mediaType ? hit : hit.slice(0, hit.size, entry.mediaType);
+  const bridge = isLocalUser(user) && nativeStorage();
+  if (bridge && bridge.readBlob) {
+    const manifest = manifestKey(user, id);
+    const scope = (await storageRecordName(manifest)).slice(0, 64);
+    const recovered = await readNativeBlob(bridge, scope, entry, signal).catch(() => undefined);
+    if (signal?.aborted || generation !== cacheGeneration()) throw abortError(signal);
+    if (recovered) {
+      // A concurrent delete or mirror replacement may have retired this hash.
+      await cacheAccess('readwrite', (store) => {
+        const request = store.get(manifest);
+        request.onsuccess = () => {
+          const current = request.result as Manifest | undefined;
+          if (current?.files.some((file) => file.hash === entry.hash))
+            store.put(recovered, blobKey(user, id, entry.hash));
+        };
+        return request;
+      }).catch(() => undefined);
+      if (signal?.aborted || generation !== cacheGeneration()) throw abortError(signal);
+      return recovered;
+    }
+  }
+  if (!network || isLocalUser(user))
+    throw new Error('这份文件尚未保存到本机，请重新导入或恢复本机资料库');
   const response = await fetch(
-    `/api/libraries/${id}/file?path=${encodeURIComponent(entry.path)}&hash=${entry.hash}`,
+    serverApiUrl(`/libraries/${id}/file?path=${encodeURIComponent(entry.path)}&hash=${entry.hash}`),
     {
-      credentials: 'same-origin',
+      credentials: 'include',
       signal: signal
         ? AbortSignal.any([signal, AbortSignal.timeout(45000)])
         : AbortSignal.timeout(45000),
@@ -156,6 +185,7 @@ export async function removeLibraryCache(user: User, id: string) {
   const generation = cacheGeneration();
   const database = await cacheDatabase();
   if (generation !== cacheGeneration()) throw abortError();
+  let nextLibraries: Library[] | undefined;
   await new Promise<void>((resolve, reject) => {
     const tx = database.transaction('cache', 'readwrite');
     const store = tx.objectStore('cache');
@@ -174,15 +204,19 @@ export async function removeLibraryCache(user: User, id: string) {
     };
     const libraries = store.get(`${user.id}:libraries`);
     libraries.onsuccess = () => {
-      if (Array.isArray(libraries.result))
-        store.put(
-          (libraries.result as Library[]).filter((library) => library.id !== id),
-          `${user.id}:libraries`,
-        );
+      if (Array.isArray(libraries.result)) {
+        nextLibraries = (libraries.result as Library[]).filter((library) => library.id !== id);
+        store.put(nextLibraries, `${user.id}:libraries`);
+      }
     };
     tx.onabort = () => reject(tx.error);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+  if (isLocalUser(user)) {
+    forgetNative(manifestKey(user, id));
+    if (nextLibraries) persistNative(`${user.id}:libraries`, JSON.stringify(nextLibraries));
+    await drainNativeWrites();
+  }
 }
 export const cachedLibraries = (user: User) => cached<LibraryListing[]>(`${user.id}:libraries`);

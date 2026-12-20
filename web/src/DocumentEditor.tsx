@@ -13,12 +13,14 @@ export function DocumentEditor({
   document,
   path,
   notify,
+  localOnly,
 }: {
   open: boolean;
   close: () => void;
   document: DocumentCopyController;
   path: string;
   notify: (message: string) => void;
+  localOnly: boolean;
 }) {
   const [backedUp, setBackedUp] = useState(false);
   const dismiss = () => {
@@ -55,9 +57,9 @@ export function DocumentEditor({
           : document.storageError
             ? '草稿尚未保存到本机'
             : document.draft
-              ? '编辑版已存本机 · 待同步'
+              ? localOnly ? '草稿已保存在本机' : '编辑版已存本机 · 待同步'
               : document.copy
-                ? '编辑版已同步'
+                ? localOnly ? '编辑版已保存在本机' : '编辑版已同步'
                 : '支持 Markdown 编辑'}
       </div>
       {(document.error || document.storageError) && (
@@ -143,7 +145,7 @@ export function DocumentEditor({
           disabled={!document.draft || document.busy || !!document.conflict}
           onClick={async () => {
             if (await document.save()) {
-              notify('我的编辑版已保存到本机，等待同步');
+              notify(localOnly ? '我的编辑版已保存到本机' : '我的编辑版已保存到本机，等待同步');
               close();
             }
           }}

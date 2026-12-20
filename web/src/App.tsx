@@ -1,3 +1,4 @@
+import { storeEdition } from './edition';
 import { StartupView, DialogLoading } from './LoadingView';
 import { getUpdateState, subscribeUpdates } from './appUpdates';
 import './home.css';
@@ -8,6 +9,8 @@ import AuthScreen from './account/AuthScreen';
 import { useAccountSession, type LogoutOptions } from './account/useAccountSession';
 import type { FileShareRequest } from './mobile/FileShareDialog';
 import { sessionSignal } from './data/session';
+import { isLocalUser } from './localAccount';
+import { readServerUrl } from './serverSettings';
 import { useNativeImport } from './mobile/useNativeImport';
 import {
   lazy,
@@ -44,25 +47,27 @@ import {
   GitBranch,
   Layers3,
   Link2,
+  LocateFixed,
   LoaderCircle,
   LogOut,
   Menu,
   Maximize2,
   Minimize2,
-  Moon,
   MessageCircle,
   MoreHorizontal,
   Plus,
   RefreshCw,
   Search,
+  Settings,
   Settings2,
   ShieldCheck,
   Share2,
-  Sun,
   Trash2,
   UploadCloud,
+  Wifi,
   WifiOff,
   WrapText,
+  UserRound,
   X,
 } from 'lucide-react';
 import type { FileEntry, Library, LibraryKind, Manifest, SearchResult } from '../../shared/types';
@@ -90,6 +95,8 @@ import './reader-space.css';
 import QiqiHost from './QiqiHost';
 import { openQiqi } from './qiqiChat';
 import ReadingThemeMenu from './ReadingThemeMenu';
+import SystemSettingsDialog from './SystemSettingsDialog';
+import { applyLang, readLang, UI_COPY, type AppLang } from './i18n';
 import { retainLocalArchives, type LibraryListing } from './data/libraryCatalog';
 import './library-archives.css';
 import LibraryCard from './LibraryCard';
@@ -103,9 +110,11 @@ import {
 } from './projectNavigation';
 
 const FileGraph = lazy(() => import('./FileGraph'));
-const ImportDialog = lazy(() => import('./ImportDialog'));
-const AccountDialog = lazy(() => import('./account/AccountDialog'));
+const ImportDialog = storeEdition ? null : lazy(() => import('./ImportDialog'));
+const LocalImportDialog = lazy(() => import('./LocalImportDialog'));
+const AccountDialog = storeEdition ? null : lazy(() => import('./account/AccountDialog'));
 const FileShareDialog = lazy(() => import('./mobile/FileShareDialog'));
+const LanSyncDialog = storeEdition ? null : lazy(() => import('./LanSyncDialog'));
 
 type DeleteTarget = { library: Library; file?: FileEntry };
 const readRoute = () => readProjectRoute(location.hash);
@@ -115,10 +124,23 @@ export default function App() {
   const [offline, setOffline] = useState(!navigator.onLine);
   const [message, setMessage] = useState('');
   const notify = useCallback((value: string) => setMessage(value), []);
-  const { user, boot, needsSetup, sessionWarning, login, logout } = useAccountSession(
-    notify,
-    setOffline,
-  );
+  const {
+    user,
+    boot,
+    needsSetup,
+    sessionWarning,
+    cloudLogin,
+    serverUrl,
+    serverReady,
+    connectCloud,
+    checkServer,
+    updateServerUrl,
+    cancelCloudLogin,
+    login,
+    logout,
+  } = useAccountSession(notify, setOffline);
+  const localMode = storeEdition || isLocalUser(user);
+
   const [route, setRoute] = useState(readRoute),
     [libraries, setLibraries] = useState<LibraryListing[]>([]),
     [librariesLoading, setLibrariesLoading] = useState(true),
@@ -131,9 +153,18 @@ export default function App() {
     [showSearch, setShowSearch] = useState(false),
     [showTree, setShowTree] = useState(false),
     [showOutline, setShowOutline] = useState(false);
-  const [modal, setModal] = useState<'import' | 'connect' | 'delete' | 'account' | null>(null),
+  const [modal, setModal] = useState<
+      'import' | 'local-import' | 'connect' | 'lan' | 'delete' | 'account' | 'settings' | null
+    >(null),
     [name, setName] = useState(''),
     [importRequest, setImportRequest] = useState<ImportRequest>({ kind: 'notes', nonce: 0 }),
+    [localImportRequest, setLocalImportRequest] = useState<{
+      kind: LibraryKind;
+      target?: string;
+      directory?: string;
+      file?: File;
+      nonce: number;
+    }>({ kind: 'notes', nonce: 0 }),
     [token, setToken] = useState(''),
     [createdSyncLibrary, setCreatedSyncLibrary] = useState<Library>(),
     [deletedLibraryId, setDeletedLibraryId] = useState<string>(),
@@ -162,18 +193,36 @@ export default function App() {
   useEffect(() => setSharing(undefined), [user?.id, route.id, route.file]);
   const [theme, setTheme] = useState<ReaderTheme>(readTheme);
   const dark = theme === 'warm-slate';
+  const [lang, setLang] = useState<AppLang>(readLang);
+  const t = UI_COPY[lang];
   const [jump, setJump] = useState(0);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const [showEmptyLibs, setShowEmptyLibs] = useState(false);
   const [notesOnly, setNotesOnly] = useState(true);
-  const [wrap, setWrap] = useState(localStorage.getItem('codesip:wrap') !== 'false'),
-    [offlineSaved, setOfflineSaved] = useState(false);
+  const [locateFile, setLocateFile] = useState(0);
+  const [wrap, setWrap] = useState(localStorage.getItem('codesip:wrap') !== 'false');
+  const [offlineSaved, setOfflineSaved] = useState(false);
+  const [qiqiHomeOpen, setQiqiHomeOpen] = useState(false);
   useEffect(() => {
-    const failure = () => notify('本机存档未能保存，请检查存储空间；当前内容仍可阅读');
-    window.addEventListener('codesip:cache-write-failed', failure);
+    const onState = (event: Event) => {
+      const detail = (event as CustomEvent<{ open?: boolean }>).detail;
+      setQiqiHomeOpen(!!detail?.open);
+    };
+    window.addEventListener('codesip:qiqi-home-state', onState);
+    return () => window.removeEventListener('codesip:qiqi-home-state', onState);
+  }, []);
+  useEffect(() => {
+    if (route.id) setQiqiHomeOpen(false);
+  }, [route.id]);
+  useEffect(() => {
+    const cacheFailure = () => notify('本机存档未能保存，请检查存储空间；当前内容仍可阅读');
+    const nativeFailure = () => notify('本机沙箱备份未能写入，Web 缓存仍保留；请检查存储空间');
+    window.addEventListener('codesip:cache-write-failed', cacheFailure);
+    window.addEventListener('codesip:native-storage-failed', nativeFailure);
     return () => {
-      window.removeEventListener('codesip:cache-write-failed', failure);
+      window.removeEventListener('codesip:cache-write-failed', cacheFailure);
+      window.removeEventListener('codesip:native-storage-failed', nativeFailure);
     };
   }, [notify]);
   const searchSeq = useRef(0);
@@ -190,6 +239,25 @@ export default function App() {
     },
     [],
   );
+  const previousUserId = useRef(user.id);
+  // Session restore replaces the LOCAL_USER placeholder during boot; only
+  // post-boot account switches (login/logout) should reset the route.
+  const sessionSettled = useRef(false);
+  useEffect(() => {
+    if (previousUserId.current === user.id) return;
+    previousUserId.current = user.id;
+    if (!sessionSettled.current) return;
+    manifestSeq.current++;
+    setManifest(undefined);
+    setLibraries([]);
+    setModal(null);
+    setRouteTo('code');
+  }, [user.id, setRouteTo]);
+  // Declared after the user-change effect so the boot-time restore commit
+  // (setUser + setBoot(false) batched) is still treated as a restore.
+  useEffect(() => {
+    if (!boot) sessionSettled.current = true;
+  }, [boot]);
   const logoutLocal = useCallback(
     async (options: LogoutOptions = {}) => {
       manifestSeq.current++;
@@ -240,6 +308,9 @@ export default function App() {
     localStorage.setItem('codesip:wrap', String(wrap));
   }, [wrap]);
   useEffect(() => {
+    applyLang(lang);
+  }, [lang]);
+  useEffect(() => {
     if (!message) return;
     const timeout = setTimeout(() => setMessage(''), 5000);
     return () => clearTimeout(timeout);
@@ -250,6 +321,14 @@ export default function App() {
       const generation = cacheGeneration();
       setLibrariesLoading(true);
       try {
+        if (localMode) {
+          const local = (await cachedLibraries(user!)) || [];
+          if (generation !== cacheGeneration()) return;
+          setLibraries(local);
+          // The local space never contacts the server, so it must not overwrite
+          // the real connectivity state that a restored cloud session relies on.
+          return;
+        }
         if (!force) {
           const local = await cachedLibraries(user);
           if (generation !== cacheGeneration()) return;
@@ -275,10 +354,15 @@ export default function App() {
         if (generation === cacheGeneration()) setLibrariesLoading(false);
       }
     },
-    [user, handleError],
+    [user, localMode, handleError],
   );
   useEffect(() => {
     void refresh();
+  }, [refresh]);
+  useEffect(() => {
+    const refreshLocal = () => void refresh(true);
+    window.addEventListener('codesip:local-library-changed', refreshLocal);
+    return () => window.removeEventListener('codesip:local-library-changed', refreshLocal);
   }, [refresh]);
   useEffect(() => {
     const online = () => setOffline(false);
@@ -295,6 +379,18 @@ export default function App() {
     setProjectError('');
     if (!user || !route.id) {
       setManifest(undefined);
+      return;
+    }
+    if (localMode) {
+      const local = await cached<Manifest>(manifestKey(user, route.id));
+      if (seq !== manifestSeq.current) return;
+      if (local?.library.id === route.id) {
+        setManifest(local);
+        setProjectError('');
+      } else {
+        setManifest(undefined);
+        setProjectError('这个本机项目目录无法读取，请返回资料库重新导入。');
+      }
       return;
     }
     try {
@@ -336,11 +432,11 @@ export default function App() {
         );
       }
     }
-  }, [user, route.id, handleError, notify]);
+  }, [user, localMode, route.id, handleError, notify]);
   const latestLoadManifest = useRef(loadManifest);
   latestLoadManifest.current = loadManifest;
   const librarySync = useLibrarySync({
-    user,
+    user: localMode ? null : user,
     currentId: route.id,
     blocked: !!progress || busy,
     notify,
@@ -408,14 +504,15 @@ export default function App() {
     () =>
       libraries.filter(
         (l) =>
-          !l.localOnly &&
+          (localMode || !l.localOnly) &&
           l.kind === route.kind &&
           l.name.toLowerCase().includes(query.toLowerCase()),
       ),
-    [libraries, route.kind, query],
+    [libraries, route.kind, query, localMode],
   );
   const localArchives = libraries.filter(
     (library) =>
+      !localMode &&
       library.localOnly &&
       library.kind === route.kind &&
       library.name.toLowerCase().includes(query.toLowerCase()),
@@ -445,9 +542,8 @@ export default function App() {
     if (manifest?.library.kind === 'notes' && notesOnly) {
       paths = paths.filter((p) => !isImageFile(p));
     }
-    if (fileFilter) {
-      paths = paths.filter((p) => p.toLowerCase().includes(fileFilter.toLowerCase()));
-    }
+    const filter = fileFilter.trim().toLowerCase();
+    if (filter) paths = paths.filter((p) => p.toLowerCase().includes(filter));
     return makeTree(paths);
   }, [manifest, fileFilter, notesOnly]);
   const currentFile = manifest?.files.find((f) => f.path === route.file);
@@ -464,6 +560,20 @@ export default function App() {
   );
   function openImport(directory?: string) {
     const current = manifest && manifest.library.id === route.id ? manifest.library : undefined;
+    if (localMode) {
+      setLocalImportRequest((previous) => ({
+        nonce: previous.nonce + 1,
+        kind: current?.kind || route.kind,
+        target: current?.id,
+        directory:
+          directory ??
+          (current && route.file?.includes('/')
+            ? route.file.slice(0, route.file.lastIndexOf('/'))
+            : ''),
+      }));
+      setModal('local-import');
+      return;
+    }
     setImportRequest((previous) => ({
       nonce: previous.nonce + 1,
       kind: current?.kind || route.kind,
@@ -478,9 +588,27 @@ export default function App() {
   }
   useNativeImport(
     user,
-    !boot && !busy && (!modal || (modal === 'import' && !!importRequest.native)),
+    !boot &&
+      !busy &&
+      (!modal ||
+        (modal === 'import' && !!importRequest.native) ||
+        (modal === 'local-import' && !!localImportRequest.file)),
     (file, kind) => {
       const current = manifest && manifest.library.id === route.id ? manifest.library : undefined;
+      if (localMode) {
+        setLocalImportRequest((previous) => ({
+          nonce: previous.nonce + 1,
+          kind: current?.kind || kind,
+          target: current?.id,
+          directory:
+            current && route.file?.includes('/')
+              ? route.file.slice(0, route.file.lastIndexOf('/'))
+              : '',
+          file,
+        }));
+        setModal('local-import');
+        return;
+      }
       setImportRequest((previous) => ({
         nonce: previous.nonce + 1,
         kind: current?.kind || kind,
@@ -502,6 +630,23 @@ export default function App() {
       name: currentFile.path.split('/').pop()!,
       read: (signal) => fileBlob(user, manifest.library.id, currentFile, true, signal),
     });
+  }
+  function finishLocalImport(result: {
+    library: Library;
+    imported: number;
+    skipped: number;
+    firstPath?: string;
+  }) {
+    setModal(null);
+    if (route.id === result.library.id) void loadManifest();
+    else setManifest(undefined);
+    void refresh(true);
+    setRouteTo(result.library.kind, result.library.id, result.firstPath);
+    notify(
+      result.imported
+        ? `已导入 ${result.imported} 个文件${result.skipped ? `，跳过 ${result.skipped} 个同名文件` : ''}，仅保存在本机`
+        : '已跳过全部同名文件',
+    );
   }
   async function finishImport(result: ImportResult) {
     // The upload is already committed. Close before refreshing so a failed
@@ -545,7 +690,13 @@ export default function App() {
         await refresh(true);
       }
       const data = await api<{ token: string }>(`/libraries/${lib.id}/token`, { method: 'POST' });
-      setToken(JSON.stringify({ server: location.origin, libraryId: lib.id, token: data.token }));
+      setToken(
+        JSON.stringify({
+          server: readServerUrl() || location.origin,
+          libraryId: lib.id,
+          token: data.token,
+        }),
+      );
       notify('连接信息已生成，仅在这里显示一次');
     } catch (e) {
       handleError(e);
@@ -554,6 +705,11 @@ export default function App() {
     }
   }
   async function saveOffline() {
+    if (localMode && manifest && !busy && !isRefreshing) {
+      setOfflineSaved(true);
+      notify('本机资料库已保存在此设备');
+      return;
+    }
     if (!user || !manifest || busy || isRefreshing) return;
     setProgress('准备保存…');
     try {
@@ -572,7 +728,7 @@ export default function App() {
     const seq = ++searchSeq.current;
     setSearchBusy(true);
     try {
-      if (offline || offlineSaved) {
+      if (localMode || offline || offlineSaved) {
         const matches: SearchResult[] = [];
         for (const file of manifest.files.filter((f) => f.isText)) {
           const body = await fileBlob(user, manifest.library.id, file, false)
@@ -616,6 +772,19 @@ export default function App() {
     setBusy(true);
     setDeleteError('');
     try {
+      if (localMode) {
+        if (target.file) throw new Error('本机文件删除暂不可用，请删除整个资料库后重新导入');
+        await removeLibraryCache(user!, id);
+        removeLibraryReaderData(user!.id, id);
+        setLibraries((current) => current.filter((library) => library.id !== id));
+        if (routeScopeRef.current.id === id) {
+          setManifest(undefined);
+          setRouteTo(target.library.kind);
+        }
+        setModal(null);
+        notify('本机资料库和离线副本已删除');
+        return;
+      }
       const updated = target.file
         ? await api<Manifest>(`/libraries/${id}/file`, {
             method: 'DELETE',
@@ -712,10 +881,20 @@ export default function App() {
       </button>
     </div>
   ) : null;
-  if (!user)
+  if (!storeEdition && cloudLogin)
     return (
       <>
-        <AuthScreen setup={needsSetup} login={login} notify={notify} warning={sessionWarning} />
+        <AuthScreen
+          setup={needsSetup}
+          login={login}
+          notify={notify}
+          warning={sessionWarning}
+          cancel={cancelCloudLogin}
+          serverUrl={serverUrl}
+          serverReady={serverReady}
+          updateServerUrl={updateServerUrl}
+          checkServer={checkServer}
+        />
         {toast}
       </>
     );
@@ -732,107 +911,147 @@ export default function App() {
             onClick={() => setRouteTo('code')}
           >
             <Code2 size={19} />
-            代码项目<span>{libraries.filter((l) => !l.localOnly && l.kind === 'code').length}</span>
+            {t.codeShort}
+            <span>
+              {libraries.filter((l) => (localMode || !l.localOnly) && l.kind === 'code').length}
+            </span>
           </button>
           <button
             className={route.kind === 'notes' ? 'selected' : ''}
             onClick={() => setRouteTo('notes')}
           >
             <BookOpen size={19} />
-            学习笔记
-            <span>{libraries.filter((l) => !l.localOnly && l.kind === 'notes').length}</span>
+            {t.notesShort}
+            <span>
+              {libraries.filter((l) => (localMode || !l.localOnly) && l.kind === 'notes').length}
+            </span>
           </button>
-          <button aria-label="打开七七" aria-haspopup="dialog" onClick={openQiqi}>
-            <MessageCircle size={19} />
-            七七
-          </button>
+          {!storeEdition && (
+            <button aria-label="打开阅读助手" aria-haspopup="dialog" onClick={openQiqi}>
+              <MessageCircle size={19} />
+              {t.assistant}
+            </button>
+          )}
         </nav>
         <div className="sidebar-bottom">
           <div className="profile">
             <div className="avatar">
-              <img src="/qiqi-avatar.jpg" alt="七七头像" />
+              <UserRound size={21} aria-hidden="true" />
             </div>
             <div>
-              <strong>{user.username}</strong>
+              <strong>{localMode ? '本机空间' : user.username}</strong>
             </div>
-            <button
-              className="icon-button"
-              aria-label="退出登录"
-              title="管理账号与退出"
-              onClick={() => setModal('account')}
-            >
-              <LogOut size={16} />
-            </button>
+            {!storeEdition && (
+              <button
+                className="icon-button"
+                aria-label="退出登录"
+                title="管理账号与退出"
+                onClick={() => setModal('account')}
+              >
+                <LogOut size={16} />
+              </button>
+            )}
           </div>
         </div>
       </aside>
       <main className="main">
         <header className="topbar">
           <div className="breadcrumb">
-            <span className="mobile-brand">
-              <img src="/icon.svg" alt="CodeSip" />
-            </span>
-            <button onClick={() => setRouteTo(route.kind)}>
-              {route.kind === 'code' ? '代码项目' : '学习笔记'}
-            </button>
-            {route.id && (
+            {!route.id ? (
+              <button
+                type="button"
+                className="brand-settings-trigger"
+                aria-label="打开系统设置"
+                title="系统设置"
+                onClick={() => setModal('settings')}
+              >
+                <span className="mobile-brand">
+                  <img src="/icon.svg" alt="" />
+                </span>
+                <span className="brand-settings-name">CodeSip</span>
+              </button>
+            ) : (
               <>
+                <span className="mobile-brand">
+                  <img src="/icon.svg" alt="CodeSip" />
+                </span>
+                <button onClick={() => setRouteTo(route.kind)}>
+                  {route.kind === 'code' ? t.codeShort : t.notesShort}
+                </button>
                 <ChevronRight size={14} />
                 <span>{manifest?.library.name || (projectError ? '项目不可用' : '加载中…')}</span>
               </>
             )}
           </div>
           <div className="top-actions">
-            {route.id && (
+            {!storeEdition && route.id && (
               <button
                 className="icon-button qiqi-launcher"
-                aria-label="打开七七"
+                aria-label="打开阅读助手"
                 aria-haspopup="dialog"
                 onClick={openQiqi}
               >
                 <MessageCircle size={18} />
-                <span>七七</span>
+                <span>{t.assistant}</span>
               </button>
             )}
-            <button
-              className="icon-button reader-theme-toggle"
-              aria-label="切换明暗主题"
-              title="阅读主题"
-              aria-haspopup="dialog"
-              aria-expanded={themeMenuOpen}
-              onClick={() => setThemeMenuOpen(true)}
-            >
-              {dark ? <Moon size={17} /> : <Sun size={17} />}
-              <span>主题</span>
-            </button>
-            {offline && (
+            {!storeEdition && offline && (
               <span className="offline-label">
                 <WifiOff size={14} /> 离线
               </span>
             )}
+            {!storeEdition && !localMode && (
+              <button
+                className="icon-button sync-button"
+                aria-label={isRefreshing ? '正在同步' : '同步'}
+                title={isRefreshing ? syncProgress : '同步云端更新和本机修改'}
+                disabled={!!progress || isRefreshing}
+                onClick={() => void synchronize()}
+              >
+                <RefreshCw size={17} className={isRefreshing ? 'spin-icon' : ''} />
+                <span>{isRefreshing ? t.syncing : t.sync}</span>
+              </button>
+            )}
+            {!storeEdition && (
+              <button
+                className={
+                  localMode ? 'icon-button user-profile-btn local-space-btn' : 'icon-button user-profile-btn'
+                }
+                aria-label="账号与退出"
+                title={`当前空间：${localMode ? '本机' : user.username} (点击管理)`}
+                onClick={() => setModal('account')}
+              >
+                {localMode ? (
+                  <>
+                    <Cloud size={17} aria-hidden="true" />
+                    <span>{t.connect}</span>
+                  </>
+                ) : (
+                  <div className="avatar-mini">
+                    <UserRound size={16} aria-hidden="true" />
+                  </div>
+                )}
+              </button>
+            )}
             <button
-              className={`icon-button sync-button ${isRefreshing ? 'is-spinning' : ''}`}
-              aria-label={isRefreshing ? '正在同步' : '同步'}
-              title={isRefreshing ? syncProgress : '同步云端更新和本机修改'}
-              disabled={!!progress || isRefreshing}
-              onClick={() => void synchronize()}
+              type="button"
+              className="icon-button settings-trigger-btn"
+              aria-label="系统设置"
+              title="系统设置"
+              onClick={() => setModal('settings')}
             >
-              <RefreshCw size={17} className={isRefreshing ? 'spin-icon' : ''} />
-              <span>{isRefreshing ? '同步中' : '同步'}</span>
-            </button>
-            <button
-              className="icon-button user-profile-btn"
-              aria-label="账号与退出"
-              title={`当前账号：${user.username} (点击管理账号)`}
-              onClick={() => setModal('account')}
-            >
-              <div className="avatar-mini">
-                <img src="/qiqi-avatar.jpg" alt="七七头像" />
-              </div>
+              <Settings size={17} aria-hidden="true" />
             </button>
           </div>
         </header>
-        <LibrarySyncStatus sync={librarySync} blocked={!!progress || busy} />
+        {!storeEdition && (
+          <LibrarySyncStatus sync={librarySync} blocked={!!progress || busy} />
+        )}
+        {localMode && sessionWarning && (
+          <p className="form-hint session-warning" role="alert">
+            {sessionWarning}
+          </p>
+        )}
         {!route.id && (
           <div className="dashboard">
             <section className={`welcome welcome-${route.kind}`} aria-labelledby="collection-title">
@@ -845,14 +1064,20 @@ export default function App() {
                 fetchPriority="high"
               />
               <div className="welcome-copy">
-                <span className="welcome-count">
-                  {librariesLoading
-                    ? '正在整理你的资料…'
-                    : `${libraries.filter((library) => !library.localOnly && library.kind === route.kind).length}${route.kind === 'code' ? ' 个项目' : ' 个笔记库'}`}
-                </span>
-                <h1 id="collection-title">{route.kind === 'code' ? '代码项目' : '学习笔记'}</h1>
+                <div className="welcome-heading">
+                  <h1 id="collection-title">{route.kind === 'code' ? t.codeTitle : t.notesTitle}</h1>
+                  <span className="welcome-count">
+                    {librariesLoading
+                      ? t.loadingLibraries
+                      : t.libraryCount(
+                          libraries.filter((library) => (localMode || !library.localOnly) && library.kind === route.kind)
+                            .length,
+                          route.kind,
+                        )}
+                  </span>
+                </div>
                 <div className="collection-actions">
-                  {route.kind === 'notes' && (
+                  {!storeEdition && route.kind === 'notes' && !localMode && (
                     <button
                       className="button primary"
                       disabled={offline}
@@ -866,15 +1091,30 @@ export default function App() {
                       设置云端同步
                     </button>
                   )}
+                  {!storeEdition && route.kind === 'notes' && (
+                    <button
+                      className="button secondary"
+                      aria-label="局域网同步"
+                      onClick={() => setModal('lan')}
+                    >
+                      <Wifi size={15} aria-hidden="true" />
+                      <span className="action-label-full">{t.lanFull}</span>
+                      <span className="action-label-short">{t.lanShort}</span>
+                    </button>
+                  )}
                   <button
-                    className={`button ${route.kind === 'notes' ? 'secondary' : 'primary'}`}
-                    disabled={offline}
+                    className={`button ${localMode || storeEdition || route.kind === 'code' ? 'primary' : 'secondary'}`}
+                    aria-label={route.kind === 'code' ? '导入项目' : '导入笔记'}
+                    disabled={!localMode && offline}
                     onClick={() => {
                       openImport();
                     }}
                   >
-                    <Plus size={17} />
-                    导入{route.kind === 'code' ? '项目' : '笔记'}
+                    <Plus size={16} aria-hidden="true" />
+                    <span className="action-label-full">
+                      {route.kind === 'code' ? t.importCode : t.importNotes}
+                    </span>
+                    <span className="action-label-short">{t.importShort}</span>
                   </button>
                 </div>
               </div>
@@ -885,7 +1125,7 @@ export default function App() {
                   <Search size={17} />
                   <input
                     aria-label={route.kind === 'code' ? '查找项目' : '查找笔记库'}
-                    placeholder={route.kind === 'code' ? '查找项目…' : '查找笔记库…'}
+                    placeholder={t.searchPlaceholder}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
@@ -896,7 +1136,7 @@ export default function App() {
                   )}
                 </label>
                 <span className="sort-label">
-                  最近更新 <ChevronDown size={14} />
+                  {t.recentUpdated} <ChevronDown size={14} />
                 </span>
               </div>
               {librariesLoading && !visibleLibraries.length ? (
@@ -923,7 +1163,11 @@ export default function App() {
                         />
                       ),
                     )}
-                    <button className="add-card" disabled={offline} onClick={() => openImport()}>
+                    <button
+                      className="add-card"
+                      disabled={!localMode && offline}
+                      onClick={() => openImport()}
+                    >
                       <span>
                         <Plus size={22} />
                       </span>
@@ -970,37 +1214,57 @@ export default function App() {
                     {query
                       ? '换一个关键词试试看。'
                       : route.kind === 'code'
-                        ? '导入 ZIP 项目或 Markdown 文件，或打开示例项目。'
-                        : '设置云端同步，或直接导入 Markdown / ZIP 笔记。'}
+                        ? localMode
+                          ? '导入 ZIP 项目或源码，在本机离线阅读。'
+                          : '导入 ZIP 项目或 Markdown 文件，或打开示例项目。'
+                        : localMode
+                          ? '导入 Markdown、文本或 ZIP，在本机离线阅读。'
+                          : '设置云端同步，或直接导入 Markdown / ZIP 笔记。'}
                   </p>
-                  {!query && (
+                  {!storeEdition && !query && (
                     <div className="empty-buttons">
                       <button
                         className="button primary"
-                        disabled={offline}
-                        onClick={() => setModal(route.kind === 'code' ? 'import' : 'connect')}
+                        disabled={!localMode && offline}
+                        onClick={() =>
+                          localMode
+                            ? openImport()
+                            : setModal(route.kind === 'code' ? 'import' : 'connect')
+                        }
                       >
-                        {route.kind === 'code' ? <UploadCloud size={17} /> : <Link2 size={17} />}{' '}
-                        {route.kind === 'code' ? '导入第一个项目' : '设置云端同步'}
+                        {localMode ? (
+                          <UploadCloud size={17} />
+                        ) : route.kind === 'code' ? (
+                          <UploadCloud size={17} />
+                        ) : (
+                          <Link2 size={17} />
+                        )}{' '}
+                        {localMode
+                          ? '导入到本机'
+                          : route.kind === 'code'
+                            ? '导入第一个项目'
+                            : '设置云端同步'}
                       </button>
-                      <button
-                        className="button text"
-                        disabled={busy || offline}
-                        onClick={async () => {
-                          setBusy(true);
-                          try {
-                            await api('/demo', { method: 'POST' });
-                            await refresh(true);
-                            notify('已添加示例');
-                          } catch (e) {
-                            handleError(e);
-                          } finally {
-                            setBusy(false);
-                          }
-                        }}
-                      >
-                        先看看示例 <ArrowRight size={16} />
-                      </button>
+                      {!localMode && (
+                        <button
+                          className="button text"
+                          disabled={busy || offline}
+                          onClick={async () => {
+                            setBusy(true);
+                            try {
+                              await api('/demo', { method: 'POST' });
+                              await refresh(true);
+                              notify('已添加示例');
+                            } catch (e) {
+                              handleError(e);
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                        >
+                          先看看示例 <ArrowRight size={16} />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1047,6 +1311,20 @@ export default function App() {
                   {manifest?.library.name || '项目目录'}
                 </span>
               </span>
+              {currentFile && (
+                <button
+                  className="icon-button"
+                  aria-label="定位当前文件"
+                  title="定位当前文件"
+                  onClick={() => {
+                    setFileFilter('');
+                    if (isImageFile(currentFile.path)) setNotesOnly(false);
+                    setLocateFile((value) => value + 1);
+                  }}
+                >
+                  <LocateFixed size={17} />
+                </button>
+              )}
               <button
                 className="icon-button mobile-only"
                 aria-label="关闭目录"
@@ -1099,11 +1377,16 @@ export default function App() {
                   key={manifest?.library.id}
                   nodes={tree}
                   active={route.file}
+                  locate={locateFile}
                   onOpen={openFile}
                   onImport={(directory) => openImport(directory)}
-                  importDisabled={offline || busy}
+                  importDisabled={(!localMode && offline) || busy}
                   deleteDisabled={
-                    busy || isRefreshing || !!progress || manifest?.library.id !== route.id
+                    localMode ||
+                    busy ||
+                    isRefreshing ||
+                    !!progress ||
+                    manifest?.library.id !== route.id
                   }
                   onDelete={(path) => {
                     const file = manifest?.files.find((entry) => entry.path === path);
@@ -1127,15 +1410,18 @@ export default function App() {
                   ? `${noteFiles.length} 篇笔记${assetFiles.length > 0 ? ` · ${assetFiles.length} 附件` : ''}`
                   : `${manifest?.files.length || 0} 个文件`}
               </span>
-              {manifest?.library.kind === 'notes' && (
+              {!storeEdition && manifest?.library.kind === 'notes' && (
                 <button
-                  title="设置云端同步"
-                  aria-label="设置云端同步"
+                  title={localMode ? '连接自建服务器' : '设置云端同步'}
+                  aria-label={localMode ? '连接同步服务器' : '设置云端同步'}
                   className="icon-button"
-                  disabled={offline}
+                  disabled={!localMode && offline}
                   onClick={() => {
-                    setToken('');
-                    setModal('connect');
+                    if (localMode) void connectCloud();
+                    else {
+                      setToken('');
+                      setModal('connect');
+                    }
                   }}
                 >
                   <Link2 size={16} />
@@ -1145,7 +1431,7 @@ export default function App() {
                 className="icon-button"
                 aria-label="更新项目内容"
                 title="导入文件到当前项目"
-                disabled={offline || !manifest}
+                disabled={(!localMode && offline) || !manifest}
                 onClick={() => {
                   openImport();
                 }}
@@ -1170,18 +1456,6 @@ export default function App() {
             </div>
           </aside>
           {showTree && <div className="tree-scrim" onClick={() => setShowTree(false)} />}
-          {route.id && !focused && !showTree && !showSearch && !showOutline && !modal && (
-            <button
-              className="reader-directory-shortcut"
-              aria-label="浏览文件目录"
-              aria-controls="project-file-tree"
-              aria-expanded={showTree}
-              onClick={() => setShowTree(true)}
-            >
-              <FolderOpen size={19} />
-              <span>目录</span>
-            </button>
-          )}
           <section className="document">
             <MobileReaderToolbar
               path={route.file}
@@ -1190,6 +1464,7 @@ export default function App() {
               isMarkdown={isMarkdown}
               wrap={wrap}
               refreshing={isRefreshing}
+              localMode={localMode}
               offline={offline}
               progress={progress}
               offlineSaved={offlineSaved}
@@ -1266,10 +1541,18 @@ export default function App() {
                   <Layers3 size={17} />
                 </button>
                 <button
-                  aria-label={progress || (offlineSaved ? '已保存离线' : '保存离线')}
-                  title={offlineSaved ? '已保存离线' : '保存整个项目供离线阅读'}
+                  aria-label={
+                    progress || (offlineSaved ? '已保存离线' : localMode ? '本机存储' : '保存离线')
+                  }
+                  title={
+                    localMode
+                      ? '资料库保存在本机'
+                      : offlineSaved
+                        ? '已保存离线'
+                        : '保存整个项目供离线阅读'
+                  }
                   className={`button compact ${offlineSaved ? 'saved' : ''}`}
-                  disabled={offline || !!progress || !manifest}
+                  disabled={(localMode ? false : offline) || !!progress || !manifest}
                   onClick={() => void saveOffline()}
                 >
                   {progress ? (
@@ -1279,7 +1562,10 @@ export default function App() {
                   ) : (
                     <ArrowDownToLine size={15} />
                   )}
-                  <span>{progress || (offlineSaved ? '已保存离线' : '保存离线')}</span>
+                  <span>
+                    {progress ||
+                      (offlineSaved ? '已保存离线' : localMode ? '本机存储' : '保存离线')}
+                  </span>
                 </button>
               </div>
             </div>
@@ -1328,6 +1614,7 @@ export default function App() {
             <div className="document-body">
               <ReaderWorkspace
                 key={user.id}
+                reimport={() => openImport()}
                 user={user}
                 manifest={manifest}
                 projectError={projectError}
@@ -1423,33 +1710,48 @@ export default function App() {
       )}
       <nav className="mobile-nav">
         <button
-          className={route.kind === 'notes' ? 'active' : ''}
-          onClick={() => setRouteTo('notes')}
+          className={!qiqiHomeOpen && route.kind === 'notes' ? 'active' : ''}
+          onClick={() => {
+            window.dispatchEvent(new Event('codesip:close-qiqi'));
+            setRouteTo('notes');
+          }}
         >
           <BookOpen size={20} />
-          学习笔记
+          {t.notesShort}
         </button>
         <button
-          className={route.kind === 'code' ? 'active' : ''}
-          onClick={() => setRouteTo('code')}
+          className={!qiqiHomeOpen && route.kind === 'code' ? 'active' : ''}
+          onClick={() => {
+            window.dispatchEvent(new Event('codesip:close-qiqi'));
+            setRouteTo('code');
+          }}
         >
           <Code2 size={20} />
-          代码项目
+          {t.codeShort}
         </button>
-        <button aria-label="打开七七" aria-haspopup="dialog" onClick={openQiqi}>
-          <MessageCircle size={20} />
-          七七
-        </button>
+        {!storeEdition && (
+          <button
+            className={qiqiHomeOpen ? 'active' : ''}
+            aria-label="打开阅读助手"
+            aria-haspopup="dialog"
+            onClick={openQiqi}
+          >
+            <MessageCircle size={20} />
+            {t.assistant}
+          </button>
+        )}
       </nav>
-      <QiqiHost
-        key={user.id}
-        userId={user.id}
-        reading={!!route.id && !!route.file}
-        bottomControls={
-          !route.id ? 'navigation' : focused ? 'focus' : isMarkdown ? 'document' : undefined
-        }
-        notify={notify}
-      />
+      {!storeEdition && (
+        <QiqiHost
+          key={user.id}
+          userId={user.id}
+          reading={!!route.id && !!route.file}
+          bottomControls={
+            !route.id ? 'navigation' : focused ? 'focus' : isMarkdown ? 'document' : undefined
+          }
+          notify={notify}
+        />
+      )}
       {themeMenuOpen &&
         createPortal(
           <ReadingThemeMenu
@@ -1476,7 +1778,7 @@ export default function App() {
           <FileShareDialog request={sharing} close={() => setSharing(undefined)} />
         </Suspense>
       )}
-      {modal === 'import' && (
+      {ImportDialog && modal === 'import' && (
         <Suspense fallback={<DialogLoading close={() => setModal(null)} />}>
           <ImportDialog
             key={importRequest.nonce}
@@ -1489,7 +1791,36 @@ export default function App() {
           />
         </Suspense>
       )}
-      {modal === 'connect' && (
+      {modal === 'local-import' && localMode && (
+        <Suspense fallback={<DialogLoading close={() => setModal(null)} />}>
+          <LocalImportDialog
+            key={localImportRequest.nonce}
+            user={user}
+            kind={localImportRequest.kind}
+            libraries={libraries}
+            target={localImportRequest.target}
+            directory={localImportRequest.directory}
+            file={localImportRequest.file}
+            close={() => setModal(null)}
+            imported={finishLocalImport}
+          />
+        </Suspense>
+      )}
+      {LanSyncDialog && modal === 'lan' && (
+        <Suspense fallback={<DialogLoading close={() => setModal(null)} />}>
+          <LanSyncDialog
+            user={user}
+            libraries={libraries}
+            close={() => setModal(null)}
+            notify={notify}
+            onSynced={() => {
+              void refresh(true);
+              void latestLoadManifest.current();
+            }}
+          />
+        </Suspense>
+      )}
+      {!storeEdition && modal === 'connect' && !localMode && (
         <Modal
           title="设置云端同步"
           close={() => {
@@ -1662,16 +1993,35 @@ export default function App() {
           </div>
         </Modal>
       )}
-      {modal === 'account' && user && (
+      {AccountDialog && modal === 'account' && user && (
         <Suspense fallback={<DialogLoading close={() => setModal(null)} />}>
           <AccountDialog
             user={user}
             offline={offline}
+            localOnly={localMode}
+            connectCloud={connectCloud}
             close={() => setModal(null)}
             logout={() => logoutLocal({ remote: !offline })}
             notify={notify}
           />
         </Suspense>
+      )}
+      {modal === 'settings' && (
+        <SystemSettingsDialog
+          close={() => setModal(null)}
+          theme={theme}
+          setTheme={setTheme}
+          lang={lang}
+          setLang={setLang}
+          notesCount={
+            libraries.filter((library) => (localMode || !library.localOnly) && library.kind === 'notes').length
+          }
+          codeCount={
+            libraries.filter((library) => (localMode || !library.localOnly) && library.kind === 'code').length
+          }
+          localMode={localMode}
+          storeEdition={storeEdition}
+        />
       )}
       {toast}
     </div>

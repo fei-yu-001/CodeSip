@@ -45,12 +45,17 @@
   outline-offset: 2px;
 }
 .qiqi-header {
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border-hairline);
+  padding: 12px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 6%, transparent);
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+.qiqi-header .icon-button {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
 }
 .qiqi-header > div {
   flex: 1;
@@ -62,19 +67,103 @@
 .qiqi-header strong {
   font-size: 18px;
 }
-.qiqi-header span {
-  font-size: 12px;
+.qiqi-header .qiqi-assistant-identity {
+  flex: 0 1 auto;
+  margin-right: auto;
+  width: fit-content;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  padding: 4px 8px 4px 4px;
+  margin-left: -4px;
+  border-radius: 12px;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+.qiqi-header .qiqi-assistant-identity:hover:not(:disabled),
+.qiqi-header .qiqi-assistant-identity:active:not(:disabled) {
+  background: var(--bg-surface-muted);
+}
+.qiqi-header .qiqi-assistant-identity:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+.qiqi-assistant-identity > img,
+.qiqi-assistant-identity > svg {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+.qiqi-assistant-identity > img {
+  object-fit: cover;
+  border: 1px solid var(--border-hairline);
+}
+.qiqi-assistant-identity > svg {
+  padding: 6px;
+  background: var(--bg-surface-muted);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-primary);
+}
+.qiqi-assistant-identity strong {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.qiqi-assistant-identity .qiqi-assistant-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 148px;
+  overflow: hidden;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--bg-surface-muted);
+  font-size: 11px;
+  line-height: 1.2;
   color: var(--text-secondary);
+}
+.qiqi-assistant-status > span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.qiqi-battery {
+  flex-shrink: 0;
+}
+.qiqi-battery-only {
+  margin-left: 2px;
+}
+.qiqi-battery.low {
+  color: #d97706;
+}
+.qiqi-battery.full,
+.qiqi-battery.charging {
+  color: #16a34a;
+}
+[data-theme='warm-slate'] .qiqi-battery.low {
+  color: #fbbf24;
+}
+[data-theme='warm-slate'] .qiqi-battery.full,
+[data-theme='warm-slate'] .qiqi-battery.charging {
+  color: #4ade80;
 }
 .qiqi-history {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 16px;
-  border-bottom: 1px solid var(--border-hairline);
+  padding: 8px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 5%, transparent);
 }
 .qiqi-history label {
   display: flex;
@@ -88,11 +177,12 @@
 .qiqi-history select {
   flex: 1;
   width: 0;
-  padding: 7px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 8px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: var(--bg-surface-muted);
   color: var(--text-primary);
+  font-size: 13px;
 }
 .qiqi-log {
   flex: 1;
@@ -100,17 +190,47 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
 }
 .qiqi-empty {
-  margin: 30px auto;
-  max-width: 300px;
+  margin: auto;
+  padding: 24px 16px;
+  max-width: 280px;
   text-align: center;
   color: var(--text-secondary);
-  line-height: 1.8;
-  font-size: 14px;
+  line-height: 1.65;
+  font-size: 13.5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
 }
-.qiqi-empty > svg {
-  color: var(--accent-primary);
+.qiqi-empty h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.qiqi-empty p {
+  margin: 0;
+}
+.qiqi-empty-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 10%, transparent);
+}
+.qiqi-empty-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--bg-surface-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
 }
 .qiqi-message {
   margin-bottom: 22px;
@@ -125,8 +245,9 @@
 }
 .qiqi-user {
   padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--accent-soft);
+  border-radius: 14px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-muted);
 }
 .qiqi-user-text {
   white-space: pre-wrap;
@@ -169,9 +290,9 @@
 }
 .qiqi-context {
   margin-top: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--accent-border);
-  border-radius: 8px;
+  padding: 8px 11px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 11px;
   background: var(--bg-surface-muted);
   font-size: 12px;
   color: var(--text-secondary);
@@ -198,11 +319,11 @@
 .qiqi-message-actions button,
 .qiqi-prompts button,
 .qiqi-retry {
-  color: var(--accent-primary);
-  border: 1px solid var(--accent-border);
-  border-radius: 7px;
-  padding: 6px 8px;
-  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  border-radius: 999px;
+  padding: 6px 11px;
+  background: var(--bg-surface-muted);
   font-size: 12px;
   cursor: pointer;
 }
@@ -220,66 +341,187 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
-.qiqi-composer {
+.qiqi-composer-shell {
+  position: relative;
   flex-shrink: 0;
-  padding: 12px 16px 14px;
-  border-top: 1px solid var(--border-hairline);
+  max-height: 55%;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  max-height: 55%;
+}
+.qiqi-composer {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 0;
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   overflow-y: auto;
+}
+.qiqi-attach-menu {
+  position: absolute;
+  left: 12px;
+  bottom: calc(100% + 4px);
+  z-index: 20;
+  min-width: 176px;
+  max-width: calc(100% - 24px);
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.qiqi-attach-menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.qiqi-attach-menu button:hover:not(:disabled) {
+  background: var(--bg-surface-muted);
+}
+.qiqi-attach-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.qiqi-context-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 0;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+.qiqi-context-chip > svg {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+.qiqi-context-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qiqi-context-caption {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.qiqi-input-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 6px 7px;
+  border-radius: 26px;
+  background: var(--bg-surface-muted);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent);
+  box-shadow: 0 2px 10px rgba(36, 35, 33, 0.04);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.qiqi-input-box:focus-within {
+  border-color: color-mix(in srgb, var(--text-primary) 18%, transparent);
+  box-shadow: 0 3px 14px rgba(36, 35, 33, 0.07);
 }
 .qiqi-panel textarea,
 .qiqi-settings input:not([type='checkbox']),
 .qiqi-settings select {
   box-sizing: border-box;
   width: 100%;
-  padding: 10px 12px;
+  padding: 10px 13px;
   border: 1px solid var(--border-hairline);
-  border-radius: 9px;
-  background: var(--bg-canvas);
+  border-radius: 14px;
+  background: var(--bg-surface-muted);
   color: var(--text-primary);
-  font-size: 16px;
-  line-height: 1.6;
+  font-size: 15px;
+  line-height: 1.55;
 }
 .qiqi-panel textarea {
-  resize: vertical;
-  min-height: 70px;
+  resize: none;
+  min-height: 54px;
   max-height: 36dvh;
 }
-.qiqi-panel textarea:focus,
+.qiqi-input-box textarea {
+  flex: 1;
+  width: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 6px 4px;
+  min-height: 34px;
+  max-height: 120px;
+  font-size: 15px;
+  line-height: 22px;
+  box-sizing: border-box;
+  outline: none;
+  box-shadow: none;
+}
 .qiqi-panel input:focus,
 .qiqi-settings select:focus {
   outline: 2px solid var(--accent-border);
   border-color: var(--accent-primary);
 }
-.qiqi-send {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  justify-content: space-between;
-}
-.qiqi-send > span {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-.qiqi-send .button {
+.qiqi-send-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--text-primary);
+  color: var(--bg-surface);
+  cursor: pointer;
+  transition:
+    opacity 140ms ease,
+    transform 120ms ease;
+}
+.qiqi-send-btn:disabled {
+  opacity: 0.22;
+  cursor: default;
+}
+.qiqi-send-btn:not(:disabled):active {
+  transform: scale(0.94);
+}
+.qiqi-stop-btn,
+[data-theme='warm-slate'] .qiqi-stop-btn {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
 }
 .qiqi-pending-context {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
 }
-.qiqi-pending-context > details {
+.qiqi-pending-context > details,
+.qiqi-pending-context > .qiqi-context-chip {
   flex: 1;
+  min-width: 0;
 }
 .qiqi-pending-context > button {
   color: var(--text-secondary);
   border: 0;
   background: transparent;
-  padding: 8px;
+  padding: 6px;
+  flex-shrink: 0;
   cursor: pointer;
 }
 .qiqi-prompts {
@@ -291,14 +533,405 @@
 .qiqi-save {
   flex: 1;
   min-height: 0;
-  padding: 20px 18px;
+  padding: 16px 16px 24px;
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 14px;
+  gap: 16px;
   font-size: 14px;
+}
+.qiqi-profile-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 16px 14px;
+  border-radius: 16px;
+  background: var(--bg-surface-muted);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+.qiqi-avatar-picker {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 10%, transparent);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.qiqi-avatar-picker > img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+.qiqi-avatar-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #1c1c1e;
+  color: #ffffff;
+  border: 2px solid var(--bg-surface-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+[data-theme='warm-slate'] .qiqi-avatar-badge {
+  background: #f5f5f7;
+  color: #111111;
+}
+.qiqi-settings .qiqi-name-input {
+  max-width: 220px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  background: var(--bg-surface);
+  border-radius: 10px;
+  padding: 7px 12px;
+}
+.qiqi-profile-hint {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin: 0;
+  text-align: center;
+}
+.qiqi-settings-group {
+  display: flex;
+  flex-direction: column;
+}
+.qiqi-settings-group-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  padding: 0 4px 6px;
+  margin: 0;
+}
+.qiqi-settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--bg-surface-muted);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+.qiqi-settings-card label,
+.qiqi-field {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.qiqi-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.qiqi-inline-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 10%, transparent);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.qiqi-inline-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.qiqi-model-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.qiqi-model-input-wrap.has-chevron input {
+  padding-right: 36px;
+}
+.qiqi-model-chevron {
+  position: absolute;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.qiqi-model-chevron svg {
+  transition: transform 150ms ease;
+}
+.qiqi-model-chevron svg.open {
+  transform: rotate(180deg);
+}
+.qiqi-model-dropdown {
+  margin-top: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 10%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.qiqi-model-option {
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.qiqi-model-option:hover,
+.qiqi-model-option.active {
+  background: var(--bg-surface-muted);
+}
+.qiqi-model-option.active {
+  font-weight: 600;
+}
+.qiqi-advanced-toggle {
+  width: 100%;
+  background: var(--bg-surface);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 8%, transparent);
+  border-radius: 10px;
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.qiqi-advanced-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.qiqi-advanced-summary svg {
+  transition: transform 150ms ease;
+}
+.qiqi-advanced-summary svg.open {
+  transform: rotate(180deg);
+}
+.qiqi-advanced-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+.qiqi-seg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.qiqi-seg-group {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 8%, transparent);
+  gap: 2px;
+}
+.qiqi-seg-btn {
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.qiqi-seg-btn.active {
+  background: var(--bg-surface-muted);
+  color: var(--text-primary);
+}
+.qiqi-settings-note {
+  margin: 0;
+  font-size: 12px;
+  color: #15803d;
+}
+[data-theme='warm-slate'] .qiqi-settings-note {
+  color: #86efac;
+}
+.qiqi-inline-clear {
+  border: 0;
+  background: transparent;
+  padding: 0 4px 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.qiqi-usage-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.qiqi-usage-stat {
+  background: var(--bg-surface);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.qiqi-usage-stat span {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.qiqi-usage-stat strong {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.qiqi-usage-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+.qiqi-usage-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.qiqi-usage-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+.qiqi-bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.qiqi-bar-track {
+  width: 100%;
+  max-width: 24px;
+  height: 72px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+.qiqi-bar-fill {
+  width: 100%;
+  border-radius: 6px 6px 2px 2px;
+  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+  transition: height 220ms ease;
+}
+[data-theme='warm-slate'] .qiqi-bar-fill {
+  background: #38bdf8;
+}
+.qiqi-bar-label {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.qiqi-usage-log {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--text-primary) 6%, transparent);
+  padding-top: 8px;
+}
+.qiqi-usage-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 48px 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.qiqi-usage-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.qiqi-usage-tokens,
+.qiqi-usage-ttft {
+  text-align: right;
+}
+.qiqi-usage-empty {
+  text-align: center;
+  padding: 4px 0 0;
+}
+.qiqi-settings-card label.qiqi-check {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-primary);
+}
+.qiqi-settings-card input:not([type='checkbox']),
+.qiqi-settings-card textarea {
+  background: var(--bg-surface);
+  border-color: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  font-size: 14px;
+}
+.qiqi-config-io-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.qiqi-config-io-row .button {
+  min-height: 38px;
+  font-size: 13px;
+  border-radius: 10px;
 }
 .qiqi-settings h3,
 .qiqi-save h3,
@@ -310,14 +943,14 @@
 .qiqi-save p,
 .qiqi-composer > p {
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.65;
   color: var(--text-secondary);
 }
 .qiqi-settings label,
 .qiqi-save label {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 .qiqi-settings .qiqi-check {
   flex-direction: row;
@@ -335,6 +968,27 @@
   gap: 8px;
   justify-content: flex-end;
   margin-top: 6px;
+}
+.qiqi-settings .qiqi-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 2px;
+}
+.qiqi-settings .qiqi-actions .button {
+  height: 42px;
+  min-height: 42px;
+  border-radius: 12px;
+}
+.qiqi-settings .qiqi-actions .button.primary {
+  background: #1c1c1e;
+  border-color: #1c1c1e;
+  color: #ffffff;
+}
+[data-theme='warm-slate'] .qiqi-settings .qiqi-actions .button.primary {
+  background: #f5f5f7;
+  border-color: #f5f5f7;
+  color: #111111;
 }
 .qiqi-panel [role='alert'] {
   color: var(--syn-keyword);
@@ -370,44 +1024,207 @@
   flex-wrap: wrap;
 }
 
-.qiqi-delete {
+.qiqi-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  overflow: hidden;
+}
+.qiqi-delete-popover {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
   align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.18);
+}
+.qiqi-delete-card {
+  width: min(320px, 100%);
+  background: var(--bg-surface);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 8%, transparent);
+  border-radius: 18px;
+  padding: 18px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.qiqi-delete-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 8px 16px;
-  font-size: 12px;
+}
+.qiqi-delete-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.qiqi-delete-switch {
+  border: 0;
+  background: transparent;
+  padding: 4px 6px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.qiqi-delete-switch:hover {
+  background: var(--bg-surface-muted);
+  color: var(--text-primary);
+}
+.qiqi-delete-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
   color: var(--text-secondary);
 }
-.qiqi-delete button {
-  padding: 5px 8px;
-  border: 1px solid var(--accent-border);
-  border-radius: 6px;
-  background: var(--bg-surface);
-  color: var(--accent-primary);
+.qiqi-batch-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.qiqi-batch-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--bg-surface-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.qiqi-batch-item input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+}
+.qiqi-batch-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.qiqi-batch-count {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.qiqi-delete-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 2px;
+}
+.qiqi-delete-actions button {
+  height: 38px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.qiqi-delete-cancel {
+  background: var(--bg-surface-muted);
+  color: var(--text-primary);
+}
+.qiqi-delete-confirm {
+  background: #dc2626;
+  color: #ffffff;
+}
+.qiqi-delete-confirm:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .qiqi-edit-preview {
-  padding: 16px;
-  overflow: auto;
-  max-height: 55vh;
-  border-block: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  min-height: 0;
+  max-height: min(56%, 440px);
+  flex: 0 1 auto;
+  overflow: hidden;
+  border-top: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+}
+.qiqi-preview-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   flex-shrink: 0;
 }
 .qiqi-edit-preview h3 {
-  margin: 0 0 8px;
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.35;
+  flex-shrink: 0;
+}
+.qiqi-edit-preview > p,
+.qiqi-preview-head p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.qiqi-edit-preview blockquote {
+  margin: 0;
+  padding: 6px 10px;
+  flex-shrink: 0;
+  max-height: 56px;
+  overflow-y: auto;
+  border-left: 2px solid var(--accent-border);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.qiqi-edit-preview .qiqi-actions {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.qiqi-edit-preview .qiqi-actions .button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
 }
 .qiqi-edit-diff {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.qiqi-create-note-preview .qiqi-edit-diff {
+  grid-template-columns: minmax(0, 1fr);
 }
 .qiqi-edit-diff pre {
+  margin: 4px 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: inherit;
+  font-size: 12.5px;
+  line-height: 1.55;
   padding: 10px;
-  background: var(--bg-secondary, #f0f2ee);
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-muted, #f0f2f6);
 }
 @media (max-width: 640px) {
   .qiqi-edit-diff {
@@ -460,14 +1277,22 @@
 .qiqi-reading:not(.qiqi-expanded) .qiqi-message {
   margin-bottom: 14px;
 }
-.qiqi-reading:not(.qiqi-expanded) .qiqi-composer {
-  padding: 9px 12px 10px;
-  gap: 6px;
+.qiqi-reading:not(.qiqi-expanded) .qiqi-composer-shell {
   max-height: 62%;
+  flex-shrink: 0;
 }
-.qiqi-reading:not(.qiqi-expanded) textarea {
-  min-height: 56px;
-  padding: 7px 10px;
+.qiqi-reading:not(.qiqi-expanded) .qiqi-edit-preview {
+  max-height: 58%;
+  padding: 10px 12px;
+  gap: 6px;
+}
+.qiqi-reading:not(.qiqi-expanded) .qiqi-composer {
+  padding: 9px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  gap: 6px;
+}
+.qiqi-reading:not(.qiqi-expanded) .qiqi-input-box textarea {
+  min-height: 34px;
+  padding: 6px 4px;
   resize: none;
 }
 .qiqi-reading:not(.qiqi-expanded) .qiqi-context {
@@ -555,6 +1380,24 @@
   .qiqi-island.qiqi-above-navigation {
     padding-bottom: calc(92px + env(safe-area-inset-bottom));
   }
+  .qiqi-scrim.qiqi-home-tab {
+    z-index: 40;
+    background: var(--bg-surface);
+  }
+  .qiqi-scrim.qiqi-home-tab .qiqi-panel {
+    border-left: 0;
+    box-shadow: none;
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+  .qiqi-scrim.qiqi-home-tab.qiqi-keyboard {
+    z-index: 1040;
+  }
+  .qiqi-scrim.qiqi-home-tab.qiqi-keyboard .qiqi-panel {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .qiqi-scrim.qiqi-home-tab .qiqi-close-btn {
+    display: none;
+  }
 }
 @media (max-height: 540px) {
   .qiqi-reading:not(.qiqi-expanded) .qiqi-panel {
@@ -566,4 +1409,370 @@
   margin: 0;
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+.qiqi-annotation-proposal {
+  flex: 1 1 auto;
+  min-height: 44px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg-surface-muted);
+  font-family: inherit;
+  font-size: 13px;
+}
+.qiqi-summary-preview {
+  overflow-y: auto;
+}
+.qiqi-summary-preview textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: inherit;
+}
+.qiqi-summary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.qiqi-trace {
+  margin: 0 0 8px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: var(--bg-surface-muted);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 8%, transparent);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.qiqi-trace summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--text-secondary);
+  user-select: none;
+}
+.qiqi-steps ol {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.qiqi-reasoning pre {
+  margin: 6px 0 0;
+  padding: 0;
+  background: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.55;
+  max-height: 220px;
+  overflow-y: auto;
+  color: var(--text-secondary);
+}
+.qiqi-message-images,
+.qiqi-pending-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.qiqi-message-images {
+  margin: 6px 0 2px;
+}
+.qiqi-message-images img {
+  width: 72px;
+  height: 72px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--border-hairline);
+}
+.qiqi-pending-thumb {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-hairline);
+}
+.qiqi-pending-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.qiqi-pending-thumb button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.65);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.qiqi-image-btn {
+  width: 34px;
+  height: 34px;
+  margin-left: 0;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.qiqi-image-btn:hover:not(:disabled),
+.qiqi-image-btn.open {
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-primary);
+}
+.qiqi-picker {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  gap: 10px;
+  background: var(--bg-canvas);
+}
+.qiqi-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.qiqi-picker-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.qiqi-picker-head strong {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.qiqi-picker-total {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-surface-muted);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.qiqi-picker-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--bg-surface-muted);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.qiqi-picker-close:hover {
+  color: var(--text-primary);
+}
+.qiqi-picker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  transition: border-color 140ms ease;
+}
+.qiqi-picker-search:focus-within {
+  border-color: var(--accent-border);
+}
+.qiqi-picker-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13.5px;
+  outline: none;
+}
+.qiqi-picker-clear {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: var(--bg-surface-muted);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.qiqi-picker-libs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.qiqi-picker-libs::-webkit-scrollbar {
+  display: none;
+}
+.qiqi-picker-lib-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.qiqi-picker-lib-pill.active {
+  background: var(--text-primary);
+  border-color: var(--text-primary);
+  color: var(--bg-surface);
+}
+.qiqi-picker-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 6px;
+}
+.qiqi-picker-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.qiqi-picker-section-title {
+  margin: 2px 4px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.qiqi-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+.qiqi-picker-row:hover {
+  background: var(--bg-surface-muted);
+}
+.qiqi-picker-row.qiqi-picker-library-card {
+  min-height: 46px;
+  padding: 7px 10px;
+  border-color: var(--border-hairline);
+  box-shadow: var(--shadow-soft);
+}
+.qiqi-picker-row.is-selected {
+  border-color: color-mix(in srgb, var(--status-ok, #3B9A6D) 45%, var(--border-hairline));
+  background: color-mix(in srgb, var(--status-ok, #3B9A6D) 7%, var(--bg-surface));
+}
+.qiqi-picker-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-surface-muted);
+  color: var(--text-secondary);
+}
+.qiqi-picker-icon.is-library {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent-glacier, #3D7EA6) 13%, var(--bg-surface-muted));
+  color: var(--accent-glacier, #3D7EA6);
+}
+.qiqi-picker-icon.is-folder {
+  background: color-mix(in srgb, #b8843f 14%, var(--bg-surface-muted));
+  color: #9b6c2c;
+}
+.qiqi-picker-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.qiqi-picker-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  font-size: 13.5px;
+  color: var(--text-primary);
+}
+.qiqi-picker-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.qiqi-picker-count {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-surface-muted);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.qiqi-picker-check {
+  flex-shrink: 0;
+  color: var(--status-ok, #3B9A6D);
+}
+.qiqi-picker-arrow {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.qiqi-picker-empty {
+  margin: 24px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-secondary);
 }

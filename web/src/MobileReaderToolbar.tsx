@@ -1,3 +1,4 @@
+import { storeEdition } from './edition';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -7,6 +8,7 @@ import {
   LoaderCircle,
   Maximize2,
   FolderOpen,
+  Link2,
   MoreHorizontal,
   MessageCircle,
   Moon,
@@ -27,6 +29,7 @@ interface Props {
   isMarkdown: boolean;
   wrap: boolean;
   refreshing: boolean;
+  localMode: boolean;
   offline: boolean;
   progress: string;
   offlineSaved: boolean;
@@ -82,16 +85,18 @@ export default function MobileReaderToolbar(props: Props) {
           {props.path?.split('/').pop() || props.libraryName || '选择文件'}
         </span>
       </button>
-      <button
-        className="icon-button mobile-qiqi-launcher"
-        aria-label="打开七七"
-        aria-haspopup="dialog"
-        title="七七 · 阅读助手"
-        onClick={() => act(openQiqi)}
-      >
-        <MessageCircle size={18} />
-        <span>七七</span>
-      </button>
+      {!storeEdition && (
+        <button
+          className="icon-button mobile-qiqi-launcher"
+          aria-label="打开阅读助手"
+          aria-haspopup="dialog"
+          title="阅读助手"
+          onClick={() => act(openQiqi)}
+        >
+          <MessageCircle size={18} />
+          <span>阅读助手</span>
+        </button>
+      )}
       <button
         className="icon-button"
         aria-label="切换明暗主题"
@@ -140,17 +145,19 @@ export default function MobileReaderToolbar(props: Props) {
             <Layers3 size={19} />
             文件大纲
           </button>
+          {!storeEdition && (
+            <button
+              disabled={!props.localMode && (props.refreshing || !!props.progress)}
+              aria-label={props.localMode ? '连接同步服务器' : props.refreshing ? '正在同步' : '同步'}
+              onClick={props.localMode ? props.account : props.synchronize}
+            >
+              {props.localMode ? <Link2 size={19} /> : <RefreshCw size={19} className={props.refreshing ? 'spin' : ''} />}
+              {props.localMode ? '连接同步服务器' : props.refreshing ? '正在同步' : '同步'}
+            </button>
+          )}
           <button
-            disabled={props.refreshing || !!props.progress}
-            aria-label={props.refreshing ? '正在同步' : '同步'}
-            onClick={props.synchronize}
-          >
-            <RefreshCw size={19} className={props.refreshing ? 'spin' : ''} />
-            {props.refreshing ? '正在同步' : '同步'}
-          </button>
-          <button
-            disabled={props.offline || !!props.progress || !props.hasManifest}
-            aria-label={props.progress || (props.offlineSaved ? '已保存离线' : '保存离线')}
+            disabled={(!props.localMode && props.offline) || !!props.progress || !props.hasManifest}
+            aria-label={props.progress || (props.offlineSaved ? '已保存离线' : props.localMode ? '本机存储' : '保存离线')}
             onClick={props.saveOffline}
           >
             {props.progress ? (
@@ -160,16 +167,18 @@ export default function MobileReaderToolbar(props: Props) {
             ) : (
               <ArrowDownToLine size={19} />
             )}
-            {props.progress || (props.offlineSaved ? '已保存离线' : '保存离线')}
+            {props.progress || (props.offlineSaved ? '已保存离线' : props.localMode ? '本机存储' : '保存离线')}
           </button>
           <button disabled={!props.canShare} onClick={() => act(props.share)}>
             <Share2 size={19} />
             分享原文件
           </button>
-          <button onClick={() => act(props.account)}>
-            <UserRound size={19} />
-            账号与退出
-          </button>
+          {!storeEdition && (
+            <button onClick={() => act(props.account)}>
+              <UserRound size={19} />
+              账号与退出
+            </button>
+          )}
         </div>
       )}
     </div>

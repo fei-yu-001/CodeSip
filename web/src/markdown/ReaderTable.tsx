@@ -5,30 +5,44 @@ import './table.css';
 const Table: Components['table'] = ({ children, node }) => {
   const scroll = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
   const hintId = useId();
   useEffect(() => {
     const element = scroll.current;
     const table = element?.querySelector('table');
     if (!element || !table) return;
-    const measure = () => setOverflow(element.scrollWidth > element.clientWidth + 1);
+    const measure = () => {
+      const hasOverflow = element.scrollWidth > element.clientWidth + 1;
+      setOverflow(hasOverflow);
+      setCanScrollRight(element.scrollWidth - element.clientWidth - element.scrollLeft > 2);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     observer.observe(table);
-    return () => observer.disconnect();
+    element.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('scroll', measure);
+    };
   }, []);
   return (
     <div className="reader-table">
       <div
-        className="md-table-wrapper reader-table-scroll-container"
-        ref={scroll}
-        data-source-line={node?.position?.start.line}
-        tabIndex={overflow ? 0 : undefined}
-        role={overflow ? 'region' : undefined}
-        aria-label={overflow ? '可横向滚动的表格' : undefined}
-        aria-describedby={overflow ? hintId : undefined}
+        className="reader-table-frame"
+        data-overflow-right={canScrollRight ? 'true' : undefined}
       >
-        <table className="reader-markdown-table">{children}</table>
+        <div
+          className="md-table-wrapper reader-table-scroll-container"
+          ref={scroll}
+          data-source-line={node?.position?.start.line}
+          tabIndex={overflow ? 0 : undefined}
+          role={overflow ? 'region' : undefined}
+          aria-label={overflow ? '可横向滚动的表格' : undefined}
+          aria-describedby={overflow ? hintId : undefined}
+        >
+          <table className="reader-markdown-table">{children}</table>
+        </div>
       </div>
       {overflow && (
         <p id={hintId} className="reader-table-hint">

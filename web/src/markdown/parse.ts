@@ -156,6 +156,14 @@ export function parseMarkdown(text: string): MarkdownDocument {
   for (const child of tree.children) {
     const first = child.position?.start.line ?? endLine;
     const last = child.position?.end.line ?? first;
+    // Every top-level block keeps a source line so the reader can place an
+    // inline annotation strip under the block it belongs to.
+    if (
+      child.type === 'element' &&
+      child.position &&
+      !Object.hasOwn(child.properties, 'data-source-line')
+    )
+      child.properties['data-source-line'] = child.position.start.line;
     const prepared = prepare(child);
     if (children.length && weight + prepared.weight > budget) flush();
     if (!children.length) startLine = first;

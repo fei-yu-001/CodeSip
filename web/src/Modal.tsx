@@ -3,11 +3,13 @@ import { X } from 'lucide-react';
 
 export default function Modal({
   title,
+  ariaLabel,
   children,
   close,
   scrimClassName = '',
 }: {
   title: string;
+  ariaLabel?: string;
   children: React.ReactNode;
   close: () => void;
   scrimClassName?: string;
@@ -55,7 +57,7 @@ export default function Modal({
         ref={ref}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-label={ariaLabel ?? title}
         className="modal"
         onClick={(e) => e.stopPropagation()}
       >
