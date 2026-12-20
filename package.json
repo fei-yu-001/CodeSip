@@ -17,6 +17,7 @@
     "test": "tsx --test tests/*.test.ts",
     "test:e2e": "playwright test",
     "build": "node scripts/build.mjs",
+    "stage:ios": "node scripts/stage-ios.mjs",
     "start": "node scripts/start-server.mjs",
     "plugin:build": "node scripts/build-plugin.mjs",
     "release": "node scripts/release.mjs",

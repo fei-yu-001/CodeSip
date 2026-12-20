@@ -7,13 +7,14 @@ import GlassEffects from './GlassEffects';
 import UpdatePrompt from './UpdatePrompt';
 import { startAppUpdates } from './appUpdates';
 import { restoreNativeStorage } from './mobile/restoreNativeStorage';
+import { isPackagedLocalApp } from './localAccount';
 import './reader-theme.css';
 import './styles.css';
 import './glass.css';
 import './collections.css';
 import './reading-experience.css';
 clearStaleLayer();
-const packagedApp = location.hostname === 'codesip-local.invalid';
+const packagedApp = isPackagedLocalApp();
 if (!storeEdition && import.meta.env.PROD && !packagedApp) startAppUpdates();
 // The first catalog read and in-memory document stores must see the restored data.
 async function mount() {

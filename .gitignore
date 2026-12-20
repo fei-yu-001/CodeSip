@@ -48,6 +48,14 @@ android/local.properties
 android/keystore.properties
 android/app/src/main/assets/app/
 
+# iOS WKWebView shell. Reader assets are staged by scripts/stage-ios.mjs.
+ios/CodeSip/Resources/app/
+ios/CodeSip.xcodeproj/
+ios/build/
+ios/DerivedData/
+*.xcuserstate
+xcuserdata/
+
 # Personal notes and local note automation stay on this machine.
 /vault_export/
 /memory/
