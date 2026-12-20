@@ -3,7 +3,7 @@
   "name": "CodeSip Sync",
   "version": "0.1.1",
   "minAppVersion": "1.6.0",
-  "description": "把选定的笔记和附件单向同步到自己的 CodeSip，手机随时阅读。",
+  "description": "导出离线阅读包，或通过局域网同步笔记、引用附件、批注和编辑版。",
   "author": "CodeSip",
   "isDesktopOnly": true
 }

@@ -27,7 +27,7 @@ fn annotation_row(r: &Row<'_>) -> rusqlite::Result<Value> {
 const ANN_SELECT: &str =
     "SELECT id,path,line,snippet,note,created_at,updated_at,deleted FROM reader_annotations";
 pub fn annotations(db: &Connection, uid: &str, lib: &str, path: &str) -> Result<Value> {
-    db::library(db, uid, lib)?;
+    db::library_kind(db, uid, lib)?;
     let path = files::clean_path(path)?;
     let list: Vec<Value> = db
         .prepare(&format!(
@@ -40,7 +40,7 @@ pub fn annotations(db: &Connection, uid: &str, lib: &str, path: &str) -> Result<
 // One consistent, account-scoped snapshot avoids two requests per document at sync time.
 pub fn snapshot(db: &Connection, uid: &str, lib: &str) -> Result<Value> {
     let tx = db.unchecked_transaction()?;
-    db::library(&tx, uid, lib)?;
+    db::library_kind(&tx, uid, lib)?;
     let annotations: Vec<Value> = tx
         .prepare(&format!(
             "{ANN_SELECT} WHERE library_id=? AND deleted=0 ORDER BY path,line,created_at,id"
@@ -60,7 +60,7 @@ pub fn put_annotation(
     id: &str,
     input: &Value,
 ) -> Result<Value> {
-    db::library(db, uid, lib)?;
+    db::library_kind(db, uid, lib)?;
     validate_id(id)?;
     let path = files::clean_path(input["path"].as_str().unwrap_or(""))?;
     let invalid = || {
@@ -141,7 +141,7 @@ pub fn delete_annotation(
     id: &str,
     input: &Value,
 ) -> Result<Value> {
-    db::library(db, uid, lib)?;
+    db::library_kind(db, uid, lib)?;
     validate_id(id)?;
     let expected = version(input.get("expectedUpdatedAt"), "请提供批注的上次保存版本")?
         .ok_or_else(|| ApiError::new(400, "请提供批注的上次保存版本"))?;
@@ -163,17 +163,17 @@ pub fn delete_annotation(
     Ok(json!({"ok":true}))
 }
 pub fn get_copy(db: &Connection, uid: &str, lib: &str, path: &str) -> Result<Value> {
-    db::library(db, uid, lib)?;
+    db::library_kind(db, uid, lib)?;
     let path = files::clean_path(path)?;
     Ok(db.query_row("SELECT path,content,base_hash,updated_at FROM reader_document_copies WHERE library_id=? AND path=?",params![lib,path],|r|Ok(json!({"path":r.get::<_,String>(0)?,"content":r.get::<_,String>(1)?,"baseHash":r.get::<_,String>(2)?,"updatedAt":r.get::<_,i64>(3)?}))).optional()?.unwrap_or(Value::Null))
 }
 pub fn put_copy(db: &Connection, uid: &str, lib: &str, input: &Value) -> Result<Value> {
     let tx = db::transaction(db)?;
     let db = &*tx;
-    let library = db::library(db, uid, lib)?;
+    let kind = db::library_kind(db, uid, lib)?;
     let path = files::clean_path(input["path"].as_str().unwrap_or(""))?;
     let lower = path.to_lowercase();
-    if library["kind"] != "notes"
+    if kind != "notes"
         || ![".md", ".mdown", ".markdown", ".markdn"]
             .iter()
             .any(|suffix| lower.ends_with(suffix))

@@ -1,5 +1,12 @@
 import { Notice, Plugin, PluginSettingTab, Setting, requestUrl, TFile, App } from 'obsidian';
-import { createHash } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
+import { networkInterfaces } from 'os';
+import { zipSync } from 'fflate';
+import { LanServer, type LanAnnotation } from './lan';
+import {
+  cleanLocalPath, excludedLocalPath, isPrivateHost, MAX_LOCAL_ARCHIVE,
+  MAX_LOCAL_FILE, MAX_LOCAL_FILES, MAX_LOCAL_LIBRARY, PACKAGE_PATH,
+} from '../../shared/obsidianSync';
 interface Settings {
   server: string;
   libraryId: string;
@@ -9,6 +16,12 @@ interface Settings {
   boundVault: string;
   boundFolder: string;
   bindingId: string;
+  lanEnabled: boolean;
+  lanToken: string;
+  lanPairingId: string;
+  lanPort: number;
+  lanHost: string;
+  annotationFolder: string;
 }
 const defaults: Settings = {
   server: '',
@@ -19,6 +32,12 @@ const defaults: Settings = {
   boundVault: '',
   boundFolder: '',
   bindingId: '',
+  lanEnabled: false,
+  lanToken: '',
+  lanPairingId: '',
+  lanPort: 0,
+  lanHost: '',
+  annotationFolder: 'CodeSip Annotations',
 };
 interface RemoteManifest {
   library: { id: string; revision: number };
@@ -32,6 +51,8 @@ export default class CodeSipSync extends Plugin {
   pending = false;
   disposed = false;
   lastResult = '尚未同步';
+  lan: LanServer | undefined;
+  lanError = '';
   lastError = '';
   async onload() {
     this.settings = { ...defaults, ...(await this.loadData()) };
@@ -42,6 +63,11 @@ export default class CodeSipSync extends Plugin {
       id: 'sync-now',
       name: '立即同步笔记到 CodeSip',
       callback: () => void this.sync(true),
+    });
+    this.addCommand({
+      id: 'export-offline-package',
+      name: '导出 CodeSip 离线阅读包 (.zip)',
+      callback: () => void this.exportPackage(true),
     });
     const schedule = () => {
       if (!this.settings.automatic) return;
@@ -60,11 +86,14 @@ export default class CodeSipSync extends Plugin {
     );
     this.app.workspace.onLayoutReady(() => {
       if (this.settings.automatic) void this.sync(false);
+      if (this.settings.lanEnabled) void this.startLan();
     });
   }
   onunload() {
     this.disposed = true;
     if (this.timer) window.clearTimeout(this.timer);
+    void this.lan?.stop();
+    this.lan = undefined;
   }
   updateStatus(text: string, detail = '') {
     this.lastResult = text;
@@ -89,6 +118,335 @@ export default class CodeSipSync extends Plugin {
       throw new Error(response.json?.error || `服务返回 ${response.status}`);
     return response.json as T;
   }
+  private folderScope(): string {
+    const folder = this.settings.folder.trim().replace(/^\/+|\/+$/g, '');
+    if (folder && (cleanLocalPath(folder) !== folder || excludedLocalPath(folder)))
+      throw new Error('同步目录请使用笔记库内的相对路径');
+    return folder;
+  }
+  private ensureFolder(folder: string): void {
+    const selected = folder ? this.app.vault.getAbstractFileByPath(folder) : undefined;
+    if (folder && (!selected || selected instanceof TFile))
+      throw new Error('找不到同步目录，请在设置中选择笔记库内已有的文件夹');
+  }
+  private annotationRoot(): string {
+    const folder = this.settings.annotationFolder?.trim().replace(/^\/+|\/+$/g, '') || 'CodeSip Annotations';
+    if (excludedLocalPath(folder)) throw new Error('请更换批注保存目录');
+    return cleanLocalPath(folder);
+  }
+  private pathAllowed(path: string): boolean {
+    const reserved = this.annotationRoot().toLowerCase();
+    const key = path.toLowerCase();
+    return key !== reserved && !key.startsWith(reserved + '/') &&
+      key !== PACKAGE_PATH && !excludedLocalPath(path);
+  }
+  private collectWanted(folder: string): { notes: TFile[]; wanted: Map<string, TFile> } {
+    const all = this.app.vault.getFiles().filter((file) => this.pathAllowed(file.path));
+    const notes = all.filter(
+      (file) =>
+        file.extension.toLowerCase() === 'md' && (!folder || file.path.startsWith(folder + '/')),
+    );
+    const wanted = new Map<string, TFile>();
+    for (const note of notes) {
+      wanted.set(note.path, note);
+      const metadata = this.app.metadataCache.getFileCache(note);
+      for (const link of [...(metadata?.embeds || []), ...(metadata?.links || [])]) {
+        const raw = link.link.split('#')[0].trim();
+        if (!raw) continue;
+        let target = raw;
+        try {
+          target = decodeURIComponent(raw);
+        } catch {
+          // Keep raw link path when percent-encoding is malformed.
+        }
+        const dest =
+          this.app.metadataCache.getFirstLinkpathDest(raw, note.path) ||
+          (target !== raw ? this.app.metadataCache.getFirstLinkpathDest(target, note.path) : null);
+        if (dest && dest.extension.toLowerCase() !== 'md' && this.pathAllowed(dest.path))
+          wanted.set(dest.path, dest);
+      }
+    }
+    return { notes, wanted };
+  }
+  // Export a self-describing zip for the phone: the manifest is authoritative and
+  // the reader verifies every hash before it imports anything.
+  async exportPackage(manual: boolean) {
+    if (this.running) {
+      if (manual) new Notice('正在同步，请稍后再导出');
+      return;
+    }
+    this.running = true;
+    try {
+      const folder = this.folderScope();
+      this.ensureFolder(folder);
+      const { notes, wanted } = this.collectWanted(folder);
+      if (!notes.length) throw new Error('所选目录没有 Markdown 笔记');
+      if (wanted.size > MAX_LOCAL_FILES) throw new Error('笔记库超过 4000 个文件，请选择较小的目录');
+      const files: { path: string; hash: string; size: number; bytes: Uint8Array }[] = [];
+      let total = 0;
+      for (const file of wanted.values()) {
+        if (file.stat.size > MAX_LOCAL_FILE) throw new Error(`${file.path} 超过单文件 8 MB 限制`);
+        const bytes = new Uint8Array(await this.app.vault.readBinary(file));
+        if (bytes.length > MAX_LOCAL_FILE) throw new Error(`${file.path} 超过单文件 8 MB 限制`);
+        total += bytes.length;
+        if (total > MAX_LOCAL_LIBRARY) throw new Error('离线包超过 64 MB，请缩小同步目录');
+        files.push({
+          path: cleanLocalPath(file.path),
+          hash: createHash('sha256').update(bytes).digest('hex'),
+          size: bytes.length,
+          bytes,
+        });
+      }
+      const name = (folder ? folder.split('/').at(-1)! : this.app.vault.getName())
+        .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
+        .slice(0, 60);
+      const manifest = {
+        format: 'codesip.offline-package',
+        version: 1,
+        name,
+        generatedAt: new Date().toISOString(),
+        files: files.map(({ path, hash, size }) => ({ path, hash, size })),
+      };
+      const entries: Record<string, Uint8Array> = Object.create(null);
+      entries[PACKAGE_PATH] = new TextEncoder().encode(JSON.stringify(manifest));
+      for (const file of files) {
+        if (entries[file.path]) throw new Error('存在重复文件路径，请检查笔记库');
+        entries[file.path] = file.bytes;
+      }
+      const archive = zipSync(entries, { level: 6 });
+      if (archive.length > MAX_LOCAL_ARCHIVE) throw new Error('ZIP 超过 24 MB，请缩小同步目录');
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+      const base = `CodeSip离线包-${name}-${stamp}`;
+      let path = `${base}.zip`;
+      for (let index = 2; this.app.vault.getAbstractFileByPath(path); index++)
+        path = `${base}-${index}.zip`;
+      await this.app.vault.createBinary(path, archive.buffer as ArrayBuffer);
+      new Notice(`已导出 ${files.length} 个文件到 ${path}`, 8000);
+      return path;
+    } catch (error) {
+      const message = (error as Error).message;
+      if (manual) new Notice(`CodeSip：${message}`, 8000);
+      console.warn('CodeSip export failed:', message);
+      return undefined;
+    } finally {
+      this.running = false;
+    }
+  }
+  lanHosts(): string[] {
+    const found: string[] = [];
+    const groups = networkInterfaces();
+    for (const name of Object.keys(groups)) {
+      for (const entry of groups[name] || []) {
+        if (entry.family !== 'IPv4' || entry.internal || !isPrivateHost(entry.address)) continue;
+        found.push(entry.address);
+      }
+    }
+    return found;
+  }
+  private lanGeneration = 0;
+  async startLan(): Promise<boolean> {
+    await this.stopLan();
+    const generation = ++this.lanGeneration;
+    let server: LanServer | undefined;
+    try {
+      const hosts = this.lanHosts();
+      const host = this.settings.lanHost || hosts[0];
+      if (!host || !hosts.includes(host)) throw new Error('请选择当前可用的局域网 IPv4 地址');
+      const folder = this.folderScope();
+      this.ensureFolder(folder);
+      this.annotationRoot();
+      this.settings.lanToken ||= 'csl_' + randomBytes(24).toString('base64url');
+      this.settings.lanPairingId ||= randomUUID();
+      const pairingId = this.settings.lanPairingId;
+      const name = folder ? folder.split('/').at(-1)! : this.app.vault.getName();
+      server = new LanServer(
+        { pairingId, token: this.settings.lanToken, name, libraryId: pairingId },
+        {
+          manifest: async () => {
+            this.ensureFolder(folder);
+            const { wanted } = this.collectWanted(folder);
+            if (wanted.size > MAX_LOCAL_FILES) throw new Error('笔记数量超限');
+            const files: { path: string; hash: string; size: number }[] = [];
+            let total = 0;
+            for (const file of wanted.values()) {
+              if (file.stat.size > MAX_LOCAL_FILE) throw new Error('文件过大');
+              const bytes = new Uint8Array(await this.app.vault.readBinary(file));
+              total += bytes.length;
+              if (bytes.length > MAX_LOCAL_FILE || total > MAX_LOCAL_LIBRARY)
+                throw new Error('笔记库超过同步大小限制');
+              files.push({
+                path: file.path,
+                hash: createHash('sha256').update(bytes).digest('hex'),
+                size: bytes.length,
+              });
+            }
+            return files;
+          },
+          allowsNote: (path) => {
+            if ((folder && !path.startsWith(folder + '/')) || !this.pathAllowed(path)) return false;
+            const file = this.app.vault.getAbstractFileByPath(path);
+            return file instanceof TFile && file.path === path && file.extension.toLowerCase() === 'md';
+          },
+          readFile: async (path) => {
+            const file = this.app.vault.getAbstractFileByPath(path);
+            if (!(file instanceof TFile) || file.path !== path || file.stat.size > MAX_LOCAL_FILE) return null;
+            return new Uint8Array(await this.app.vault.readBinary(file));
+          },
+          writeAnnotations: (files) => this.writeCompanionAnnotations(files, name),
+          applyEdit: (input) => this.applyRemoteEdit(input),
+        },
+      );
+      await server.start(this.settings.lanPort, host);
+      if (generation !== this.lanGeneration || this.disposed || !this.settings.lanEnabled) {
+        await server.stop();
+        return false;
+      }
+      this.lan = server;
+      this.settings.lanPort = server.info.port;
+      await this.persist();
+      this.lanError = '';
+      return true;
+    } catch (error) {
+      await server?.stop();
+      if (generation === this.lanGeneration) {
+        this.lan = undefined;
+        this.lanError = (error as Error).message;
+      }
+      return false;
+    }
+  }
+  async stopLan(): Promise<void> {
+    this.lanGeneration++;
+    const current = this.lan;
+    this.lan = undefined;
+    await current?.stop();
+  }
+  async resetLanToken(): Promise<void> {
+    await this.stopLan();
+    this.settings.lanToken = 'csl_' + randomBytes(24).toString('base64url');
+    this.settings.lanPairingId = randomUUID();
+    await this.persist();
+    if (this.settings.lanEnabled) await this.startLan();
+  }
+  lanPairing(): string {
+    if (!this.lan) throw new Error('请先开启局域网直连');
+    const { host, port, pairingId, name } = this.lan.info;
+    return JSON.stringify({
+      host, port, token: this.settings.lanToken, pairingId, libraryId: pairingId, name,
+    });
+  }
+  private async ensureFolderChain(path: string): Promise<void> {
+    const parts = path.split('/').filter(Boolean);
+    let current = '';
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part;
+      if (!this.app.vault.getAbstractFileByPath(current)) {
+        try {
+          await this.app.vault.createFolder(current);
+        } catch {
+          // A concurrent creation is fine; the next lookup decides.
+        }
+      }
+    }
+  }
+  private companionPath(library: string, note: string): string {
+    const name = library.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-');
+    return cleanLocalPath(`${this.annotationRoot()}/${name}/${note}.annotations.md`);
+  }
+  private companionText(note: string, notes: LanAnnotation[]): string {
+    const sorted = [...notes].sort((a, b) => a.line - b.line);
+    const lines = [
+      '---',
+      'codesip_annotations: true',
+      `note: ${JSON.stringify('[[' + note + ']]')}`,
+      '---',
+      '',
+      `# 批注 · ${note}`,
+      '',
+      `> 原文：[[${note}]]`,
+      '',
+    ];
+    for (const item of sorted) {
+      lines.push(`## 第 ${item.line} 行`, '');
+      if (item.snippet.trim())
+        lines.push(`> ${item.snippet.trim().replace(/\r?\n/g, ' ').slice(0, 500)}`, '');
+      lines.push(item.note.trim(), '');
+    }
+    return lines.join('\n');
+  }
+  private async writeCompanionAnnotations(
+    files: { path: string; notes: LanAnnotation[] }[],
+    library: string,
+  ): Promise<number> {
+    let written = 0;
+    for (const file of files) {
+      const target = this.companionPath(library, file.path);
+      const existing = this.app.vault.getAbstractFileByPath(target);
+      if (!existing && !file.notes.length) continue;
+      const text = this.companionText(file.path, file.notes);
+      if (existing instanceof TFile) {
+        const current = await this.app.vault.read(existing);
+        if (current === text) continue;
+        if (!current.startsWith('---\ncodesip_annotations: true\n'))
+          throw new Error('批注路径已被其他笔记占用');
+        await this.app.vault.process(existing, (latest) => {
+          if (latest !== current || existing.path !== target) throw new Error('批注文件已变化');
+          return text;
+        });
+      } else {
+        await this.ensureFolderChain(target.slice(0, target.lastIndexOf('/')));
+        await this.app.vault.create(target, text);
+      }
+      written++;
+    }
+    return written;
+  }
+  private stamp(): string {
+    const now = new Date();
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+  }
+  private async applyRemoteEdit(input: {
+    path: string;
+    baseHash: string;
+    content: string;
+  }): Promise<{ mode: 'fast-forward' | 'branch'; path: string }> {
+    const file = this.app.vault.getAbstractFileByPath(input.path);
+    if (!(file instanceof TFile)) throw new Error('找不到原文件');
+    const conflict = new Error('原文已修改');
+    const alreadyMerged = new Error('已合并');
+    try {
+      await this.app.vault.process(file, (current) => {
+        if (file.path !== input.path) throw new Error('原文件已移动');
+        if (current === input.content) throw alreadyMerged;
+        if (createHash('sha256').update(current, 'utf8').digest('hex') !== input.baseHash)
+          throw conflict;
+        return input.content;
+      });
+      return { mode: 'fast-forward', path: input.path };
+    } catch (error) {
+      if (error === alreadyMerged) return { mode: 'fast-forward', path: input.path };
+      if (error !== conflict) throw error;
+    }
+    const at = input.path.lastIndexOf('/');
+    const directory = at >= 0 ? input.path.slice(0, at + 1) : '';
+    const name = input.path.slice(at + 1).replace(/\.md$/i, '');
+    const prefix = `${directory}${name}.codesip-edit-`;
+    // A previous response can be lost after Obsidian has already created a branch.
+    for (const candidate of this.app.vault.getFiles()) {
+      if (candidate.path.startsWith(prefix) &&
+        /^\d{8}-\d{4}(-\d+)?\.md$/.test(candidate.path.slice(prefix.length)) &&
+        await this.app.vault.read(candidate) === input.content)
+        return { mode: 'branch', path: candidate.path };
+    }
+    const base = prefix + this.stamp();
+    let branch = base + '.md';
+    for (let index = 2; this.app.vault.getAbstractFileByPath(branch); index++)
+      branch = `${base}-${index}.md`;
+    await this.app.vault.create(branch, input.content);
+    new Notice(`CodeSip：原文已修改，手机编辑版已保存到 ${branch}`, 8000);
+    return { mode: 'branch', path: branch };
+  }
   async sync(manual: boolean) {
     if (this.running) {
       this.pending = true;
@@ -103,9 +461,7 @@ export default class CodeSipSync extends Plugin {
     this.pending = false;
     this.updateStatus('同步中…');
     try {
-      const folder = this.settings.folder.trim().replace(/^\/+|\/+$/g, '');
-      if (folder.split('/').some((p) => p === '..' || p === '.') || folder.includes('\\'))
-        throw new Error('同步目录请使用笔记库内的相对路径');
+      const folder = this.folderScope();
       const vault = this.app.vault.getName();
       const bindingId = this.settings.server + '|' + this.settings.libraryId;
       if (
@@ -116,48 +472,13 @@ export default class CodeSipSync extends Plugin {
         throw new Error(
           '这个连接已绑定其他笔记库或目录。请在 CodeSip 新建笔记库并生成连接，避免覆盖已有内容',
         );
-      const selectedFolder = folder ? this.app.vault.getAbstractFileByPath(folder) : undefined;
-      if (folder && (!selectedFolder || selectedFolder instanceof TFile))
-        throw new Error('找不到同步目录，请在设置中选择笔记库内已有的文件夹');
+      this.ensureFolder(folder);
       const manifest = await this.request<RemoteManifest>(
         `/api/libraries/${this.settings.libraryId}/manifest`,
       );
-      const pathAllowed = (path: string) =>
-        !path
-          .split('/')
-          .some(
-            (p) =>
-              ['.git', '.obsidian', 'node_modules', '.DS_Store', '.trash'].includes(p) ||
-              p === '.env' ||
-              p.startsWith('.env.'),
-          );
-      const all = this.app.vault.getFiles().filter((file) => pathAllowed(file.path));
-      const notes = all.filter(
-        (file) =>
-          file.extension.toLowerCase() === 'md' && (!folder || file.path.startsWith(folder + '/')),
-      );
+      const { notes, wanted } = this.collectWanted(folder);
       if (!notes.length && this.settings.bindingId !== bindingId)
         throw new Error('所选目录没有 Markdown 笔记，请检查目录后重新同步');
-      const wanted = new Map<string, TFile>();
-      for (const note of notes) {
-        wanted.set(note.path, note);
-        const metadata = this.app.metadataCache.getFileCache(note);
-        for (const link of [...(metadata?.embeds || []), ...(metadata?.links || [])]) {
-          const raw = link.link.split('#')[0].trim();
-          if (!raw) continue;
-          let target = raw;
-          try {
-            target = decodeURIComponent(raw);
-          } catch {
-            // Keep raw link path when percent-encoding is malformed.
-          }
-          const dest =
-            this.app.metadataCache.getFirstLinkpathDest(raw, note.path) ||
-            (target !== raw ? this.app.metadataCache.getFirstLinkpathDest(target, note.path) : null);
-          if (dest && dest.extension.toLowerCase() !== 'md' && pathAllowed(dest.path))
-            wanted.set(dest.path, dest);
-        }
-      }
       if (wanted.size > 4000) throw new Error('笔记库超过 4000 个文件，请选择较小的目录');
       const remote = new Map(manifest.files.map((file) => [file.path, file.hash]));
       const changed: { path: string; content: string }[] = [];
@@ -170,8 +491,7 @@ export default class CodeSipSync extends Plugin {
         const content = Buffer.from(await this.app.vault.readBinary(file));
         if (file.stat.mtime !== before) throw new Error('笔记正在写入，将在下一次同步重试');
         bytes += content.length;
-        if (bytes > 256 * 1024 * 1024)
-          throw new Error('笔记与附件合计超过 256 MB，请缩小同步范围');
+        if (bytes > 256 * 1024 * 1024) throw new Error('笔记与附件合计超过 256 MB，请缩小同步范围');
         const hash = createHash('sha256').update(content).digest('hex');
         if (remote.get(file.path) !== hash)
           changed.push({ path: file.path, content: content.toString('base64') });
@@ -319,8 +639,11 @@ class CodeSipSettings extends PluginSettingTab {
         input
           .setValue(this.plugin.settings.folder)
           .setPlaceholder('学习笔记')
+          .setDisabled(this.plugin.settings.lanEnabled)
           .onChange(async (value) => {
-            if (this.plugin.running) return;
+            if (this.plugin.running || this.plugin.settings.lanEnabled) return;
+            this.plugin.settings.lanToken = '';
+            this.plugin.settings.lanPairingId = '';
             this.plugin.settings.folder = value;
             await this.plugin.persist();
           }),
@@ -332,6 +655,88 @@ class CodeSipSettings extends PluginSettingTab {
         toggle.setValue(this.plugin.settings.automatic).onChange(async (value) => {
           this.plugin.settings.automatic = value;
           await this.plugin.persist();
+        }),
+      );
+    const hosts = this.plugin.lanHosts();
+    new Setting(containerEl)
+      .setName('局域网地址')
+      .setDesc('更换地址或目录前，请先关闭局域网直连。')
+      .addDropdown((dropdown) => {
+        dropdown.addOption('', '自动选择');
+        for (const host of hosts) dropdown.addOption(host, host);
+        dropdown.setValue(this.plugin.settings.lanHost || '')
+          .setDisabled(this.plugin.settings.lanEnabled)
+          .onChange(async (host) => {
+            this.plugin.settings.lanHost = host;
+            await this.plugin.persist();
+          });
+      });
+    new Setting(containerEl)
+      .setName('批注保存目录')
+      .addText((input) => input.setValue(this.plugin.settings.annotationFolder)
+        .setPlaceholder('CodeSip Annotations')
+        .setDisabled(this.plugin.settings.lanEnabled)
+        .onChange(async (value) => {
+          this.plugin.settings.annotationFolder = value;
+          await this.plugin.persist();
+        }));
+    new Setting(containerEl)
+      .setName('局域网直连')
+      .setDesc('手机推送编辑版时，原文未改则更新原文，已有改动则另存分支。')
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.lanEnabled).onChange(async (value) => {
+          this.plugin.settings.lanEnabled = value;
+          await this.plugin.persist();
+          if (value) await this.plugin.startLan();
+          else await this.plugin.stopLan();
+          this.display();
+        }),
+      );
+    if (this.plugin.settings.lanEnabled) {
+      const running = this.plugin.lan;
+      containerEl.createEl('p', {
+        text: running
+          ? `运行中 · ${running.info.host}:${running.info.port}`
+          : this.plugin.lanError || '未启动，请检查同步目录和网络',
+        cls: 'codesip-warning',
+      });
+      if (running) {
+        const pairing = this.plugin.lanPairing();
+        const area = containerEl.createEl('textarea', {
+          text: pairing,
+          cls: 'codesip-pairing',
+        });
+        area.readOnly = true;
+        area.rows = 6;
+        new Setting(containerEl)
+          .setName('配对信息')
+          .setDesc('在 CodeSip 的「局域网同步」里粘贴这段 JSON，手机和电脑需在同一 Wi-Fi。')
+          .addButton((button) =>
+            button.setButtonText('复制').onClick(async () => {
+              try {
+                await navigator.clipboard.writeText(pairing);
+                new Notice('配对信息已复制');
+              } catch {
+                new Notice('复制失败，请手动选择文本');
+              }
+            }),
+          )
+          .addButton((button) =>
+            button.setButtonText('重置令牌').onClick(async () => {
+              await this.plugin.resetLanToken();
+              this.display();
+              new Notice('令牌已重置，请在手机上重新配对');
+            }),
+          );
+      }
+    }
+    new Setting(containerEl)
+      .setName('导出离线阅读包')
+      .setDesc('无需服务器：打包成 .zip，传到手机后用「导入」打开，可镜像更新本机笔记库。')
+      .addButton((button) =>
+        button.setButtonText('导出 .zip').onClick(async () => {
+          const path = await this.plugin.exportPackage(true);
+          if (path) this.display();
         }),
       );
     new Setting(containerEl)
@@ -347,7 +752,7 @@ class CodeSipSettings extends PluginSettingTab {
           }),
       );
     containerEl.createEl('p', {
-      text: '仅上传 Markdown 和相关附件。不上传 Obsidian 配置；手机只读，不回写电脑笔记。连接信息可在 CodeSip 中撤销。',
+      text: '云端仅同步 Markdown 和引用附件。局域网配对可通过重置令牌撤销。',
       cls: 'codesip-warning',
     });
   }

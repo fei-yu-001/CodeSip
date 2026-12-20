@@ -74,10 +74,11 @@ export async function buildApp(options: AppOptions) {
     ].filter(Boolean),
   );
   app.addHook('onRequest', async (req, reply) => {
+    const isWidgetSandbox = req.url.split('?', 1)[0] === '/widget-sandbox.html';
     reply
       .header('X-Content-Type-Options', 'nosniff')
       .header('Referrer-Policy', 'same-origin')
-      .header('X-Frame-Options', 'DENY');
+      .header('X-Frame-Options', isWidgetSandbox ? 'SAMEORIGIN' : 'DENY');
     if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
     if (
       ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
@@ -408,11 +409,15 @@ export async function buildApp(options: AppOptions) {
       },
     });
     app.addHook('onSend', async (req, reply, payload) => {
-      if (!req.url.startsWith('/api/'))
+      if (!req.url.startsWith('/api/')) {
+        const isWidgetSandbox = req.url.split('?', 1)[0] === '/widget-sandbox.html';
         reply.header(
           'Content-Security-Policy',
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+          isWidgetSandbox
+            ? "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
         );
+      }
       return payload;
     });
     app.setNotFoundHandler((req, reply) =>

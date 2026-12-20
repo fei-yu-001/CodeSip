@@ -255,6 +255,15 @@ pub fn library(db: &Connection, uid: &str, id: &str) -> Result<Value> {
     .optional()?
     .ok_or_else(|| ApiError::new(404, "找不到这个项目"))
 }
+pub fn library_kind(db: &Connection, uid: &str, id: &str) -> Result<String> {
+    db.query_row(
+        "SELECT kind FROM libraries WHERE user_id=? AND id=?",
+        params![uid, id],
+        |row| row.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| ApiError::new(404, "找不到这个项目"))
+}
 pub fn create_library(db: &Connection, uid: &str, input: &Value) -> Result<Value> {
     let name = input["name"].as_str().unwrap_or("");
     let kind = input["kind"].as_str().unwrap_or("");
@@ -293,7 +302,7 @@ pub struct File {
     pub media: String,
 }
 pub fn file(db: &Connection, uid: &str, id: &str, path: &str) -> Result<File> {
-    library(db, uid, id)?;
+    library_kind(db, uid, id)?;
     db.query_row(
         "SELECT content,is_text,media_type FROM files WHERE library_id=? AND path=?",
         params![id, files::clean_path(path)?],
@@ -361,7 +370,11 @@ pub fn put_inner(
     if count > MAX_FILES as i64 || size > MAX_LIBRARY as i64 {
         return Err(ApiError::new(413, "项目最多 4000 个文件，合计 256 MB"));
     }
-    let account:i64=db.query_row("SELECT coalesce(sum(f.size),0) FROM files f JOIN libraries l ON f.library_id=l.id WHERE l.user_id=(SELECT user_id FROM libraries WHERE id=?)",[id],|r|r.get(0))?;
+    let account: i64 = db.query_row(
+        "SELECT coalesce(sum(f.size),0) FROM files f JOIN libraries l ON f.library_id=l.id WHERE l.user_id=(SELECT user_id FROM libraries WHERE id=?)",
+        [id],
+        |r| r.get(0),
+    )?;
     if account > 512 * 1024 * 1024 {
         return Err(ApiError::new(
             413,
@@ -380,7 +393,6 @@ pub fn remove_file(db: &Connection, uid: &str, id: &str, input: &Value) -> Resul
         .ok_or_else(|| ApiError::new(400, "文件删除请求格式无效"))?;
     let path = files::clean_path(string(input, "path")?)?;
     let tx = transaction(db)?;
-    library(&tx, uid, id)?;
     // Check the displayed version before deleting either notes or imported code.
     // Reader annotations and personal copies remain recoverable on reimport.
     file(&tx, uid, id, &path)?;
@@ -390,8 +402,7 @@ pub fn remove_file(db: &Connection, uid: &str, id: &str, input: &Value) -> Resul
     Ok(result)
 }
 pub fn sync(db: &Connection, uid: &str, id: &str, patch: &Value) -> Result<Value> {
-    let lib = library(db, uid, id)?;
-    if lib["kind"] != "notes" {
+    if library_kind(db, uid, id)? != "notes" {
         return Err(ApiError::new(403, "同步令牌仅用于笔记库"));
     }
     let bad = || ApiError::new(400, "同步请求格式无效");
@@ -430,7 +441,7 @@ pub fn sync(db: &Connection, uid: &str, id: &str, patch: &Value) -> Result<Value
     Ok(result)
 }
 pub fn issue_token(db: &Connection, uid: &str, id: &str) -> Result<String> {
-    if library(db, uid, id)?["kind"] != "notes" {
+    if library_kind(db, uid, id)? != "notes" {
         return Err(ApiError::new(400, "请选择笔记库"));
     }
     let token = format!("csp_{}", URL_SAFE_NO_PAD.encode(random(32)));
@@ -450,7 +461,7 @@ pub fn issue_token(db: &Connection, uid: &str, id: &str) -> Result<String> {
     Ok(token)
 }
 pub fn search(db: &Connection, uid: &str, id: &str, query: &str) -> Result<Value> {
-    library(db, uid, id)?;
+    library_kind(db, uid, id)?;
     let q = query.trim().to_lowercase();
     if !(1..=200).contains(&js_len(&q)) {
         return Err(ApiError::new(400, "搜索词需要 1–200 个字符"));
@@ -476,6 +487,125 @@ pub fn search(db: &Connection, uid: &str, id: &str, query: &str) -> Result<Value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn initialize_adds_covering_index_to_an_existing_database() {
+        let index_sql =
+            "CREATE INDEX IF NOT EXISTS files_library_size_path ON files(library_id,size,path);";
+        let schema = include_str!("schema.sql").replace(&format!("      {index_sql}\n"), "");
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&schema).unwrap();
+        db.execute(
+            "INSERT INTO users VALUES('owner','owner@example.test','unused')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO libraries VALUES('library','owner','Synthetic','notes',0,'now')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO files VALUES('library','note.md','hash',1,1,'text/plain',x'78')",
+            [],
+        )
+        .unwrap();
+        assert!(
+            !db.prepare("SELECT 1 FROM sqlite_master WHERE name='files_library_size_path'")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        );
+
+        initialize(&db).unwrap();
+        initialize(&db).unwrap();
+        assert!(
+            db.prepare("SELECT 1 FROM sqlite_master WHERE name='files_library_size_path'")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        );
+        let content: Vec<u8> = db
+            .query_row(
+                "SELECT content FROM files WHERE library_id='library' AND path='note.md'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(content, b"x");
+    }
+
+    #[test]
+    fn search_preserves_body_and_path_matches() {
+        let pool = Pool::open(":memory:").unwrap();
+        let db = pool.get();
+        db.execute(
+            "INSERT INTO users VALUES('owner','owner@example.test','unused')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO libraries VALUES('library','owner','Synthetic','notes',0,'now')",
+            [],
+        )
+        .unwrap();
+        for (path, content) in [
+            (
+                "notes/body.md",
+                b"first line\nNeedle on second line\n".as_slice(),
+            ),
+            ("notes/needle-name.md", b"ordinary body\n".as_slice()),
+        ] {
+            db.execute(
+                "INSERT INTO files VALUES(?,?,?,?,?,?,?)",
+                params![
+                    "library",
+                    path,
+                    digest(content),
+                    content.len() as i64,
+                    true,
+                    "text/plain",
+                    content,
+                ],
+            )
+            .unwrap();
+        }
+
+        let results = search(&db, "owner", "library", "needle").unwrap();
+        let results = results["results"].as_array().unwrap();
+        assert_eq!(results.len(), 2);
+        let body_match = results
+            .iter()
+            .find(|item| item["path"] == "notes/body.md")
+            .unwrap();
+        assert_eq!(body_match["line"], 2);
+        assert_eq!(body_match["snippet"], "Needle on second line");
+        let path_match = results
+            .iter()
+            .find(|item| item["path"] == "notes/needle-name.md")
+            .unwrap();
+        assert_eq!(path_match["line"], 1);
+        assert_eq!(path_match["snippet"], "notes/needle-name.md");
+    }
+
+    #[test]
+    fn library_kind_enforces_owner_scope() {
+        let pool = Pool::open(":memory:").unwrap();
+        let db = pool.get();
+        db.execute(
+            "INSERT INTO users VALUES('owner','owner@example.test','unused')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO libraries VALUES('library','owner','Synthetic','notes',0,'now')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(library_kind(&db, "owner", "library").unwrap(), "notes");
+        assert_eq!(library_kind(&db, "other", "library").unwrap_err().0, 404);
+        assert_eq!(library_kind(&db, "owner", "missing").unwrap_err().0, 404);
+    }
 
     #[test]
     fn failed_migration_rolls_back_every_account_table() {

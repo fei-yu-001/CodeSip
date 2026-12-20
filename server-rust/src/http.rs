@@ -24,9 +24,10 @@ use tower::ServiceExt;
 pub struct State {
     pub pool: db::Pool,
     pub setup: String,
-    pub production: bool,
+    pub cross_site_cookies: bool,
     pub origins: Vec<String>,
     pub static_dir: String,
+    pub deploy_mode: String,
     pub jobs: Arc<tokio::sync::Semaphore>,
     pub uploads: Arc<tokio::sync::Semaphore>,
     pub rates: Mutex<HashMap<(IpAddr, bool), (Instant, u32)>>,
@@ -48,6 +49,57 @@ fn auth_route(path: &str) -> bool {
 }
 fn is_write(method: &str) -> bool {
     matches!(method, "POST" | "PUT" | "PATCH" | "DELETE")
+}
+fn page_csp(static_dir: &str) -> &'static str {
+    let is_workbench = std::path::Path::new(static_dir)
+        .file_name()
+        .and_then(|name| name.to_str())
+        == Some("workbench");
+    if is_workbench {
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    } else {
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    }
+}
+fn capabilities(state: &State) -> Value {
+    let data_plane = state.deploy_mode == "self_hosted";
+    json!({
+        "deploy_mode": state.deploy_mode,
+        "modules": {
+            "devices": true,
+            "ai_hub": true,
+            "theme": true,
+            "reader": data_plane,
+            "conflicts": data_plane,
+            "share": data_plane,
+        },
+        "storage": if data_plane { "sqlite + cas" } else { "control-plane only" },
+        "version": env!("CARGO_PKG_VERSION"),
+    })
+}
+fn approved_origin(state: &State, headers: &HeaderMap) -> Option<String> {
+    let origin = header(headers, "origin");
+    (!origin.is_empty() && state.origins.iter().any(|value| value == origin))
+        .then(|| origin.to_owned())
+}
+fn add_cors(state: &State, request: &HeaderMap, response: &mut HeaderMap) {
+    let Some(origin) = approved_origin(state, request) else {
+        return;
+    };
+    if let Ok(value) = HeaderValue::from_str(&origin) {
+        response.insert("access-control-allow-origin", value);
+        response.insert("access-control-allow-credentials", HeaderValue::from_static("true"));
+        response.append("vary", HeaderValue::from_static("Origin"));
+    }
+}
+fn preflight(state: &State, request: &HeaderMap) -> bool {
+    let method = header(request, "access-control-request-method");
+    let headers = header(request, "access-control-request-headers");
+    approved_origin(state, request).is_some()
+        && matches!(method, "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE")
+        && headers.split(',').all(|value| {
+            matches!(value.trim().to_ascii_lowercase().as_str(), "" | "content-type" | "authorization")
+        })
 }
 fn check_origin(state: &State, method: &str, headers: &HeaderMap) -> Result<()> {
     if is_write(method)
@@ -94,24 +146,55 @@ pub async fn handler(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     req: Request,
 ) -> Response {
-    let api = req.uri().path().starts_with("/api/");
-    let mut response = match handle(state, peer, req).await {
-        Ok(r) => r,
-        Err(e) => e.into_response(),
+    let req_path = req.uri().path().to_owned();
+    let api = req_path.starts_with("/api/");
+    let widget_sandbox = req_path == "/widget-sandbox.html";
+    let request_headers = req.headers().clone();
+    let is_preflight = req.method() == "OPTIONS";
+    let mut response = if is_preflight {
+        if api && preflight(&state, &request_headers) {
+            let mut response = Response::new(Body::empty());
+            *response.status_mut() = StatusCode::NO_CONTENT;
+            let headers = response.headers_mut();
+            add_cors(&state, &request_headers, headers);
+            headers.insert("access-control-allow-methods", HeaderValue::from_static("GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"));
+            headers.insert("access-control-allow-headers", HeaderValue::from_static("Content-Type, Authorization"));
+            headers.insert("access-control-max-age", HeaderValue::from_static("600"));
+            response
+        } else {
+            ApiError::new(403, "请求来源无效").into_response()
+        }
+    } else {
+        match handle(state.clone(), peer, req).await {
+            Ok(r) => r,
+            Err(e) => e.into_response(),
+        }
     };
     let h = response.headers_mut();
+    add_cors(&state, &request_headers, h);
     h.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
     );
     h.insert("referrer-policy", HeaderValue::from_static("same-origin"));
-    h.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    h.insert(
+        "x-frame-options",
+        HeaderValue::from_static(if widget_sandbox { "SAMEORIGIN" } else { "DENY" }),
+    );
     if api {
         h.insert("cache-control", HeaderValue::from_static("no-store"));
+    } else if widget_sandbox {
+        h.insert(
+            "content-security-policy",
+            HeaderValue::from_static("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"),
+        );
     } else {
         // User-configured model APIs are called by the client. This policy must
         // allow HTTPS gateways while imported files retain their sandbox policy.
-        h.insert("content-security-policy",HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"));
+        h.insert(
+            "content-security-policy",
+            HeaderValue::from_static(page_csp(&state.static_dir)),
+        );
     }
     if response.status() == StatusCode::TOO_MANY_REQUESTS {
         response
@@ -147,6 +230,15 @@ async fn handle(state: Arc<State>, peer: SocketAddr, req: Request) -> Result<Res
         let mut output = Output::json(
             json!({"status":"ok","app":"codesip","version":"0.1.0","runtime":"rust"}),
         )?;
+        if method == "HEAD" {
+            output.body.clear();
+        }
+        return Ok(output.response());
+    }
+    // Runtime deployment probe: the same static workbench bundle hides or
+    // unlocks data-plane modules from this public capability document.
+    if path == "/api/v1/system/capabilities" && (method == "GET" || method == "HEAD") {
+        let mut output = Output::json(capabilities(&state))?;
         if method == "HEAD" {
             output.body.clear();
         }
@@ -280,12 +372,13 @@ impl Output {
             reading: false,
         }
     }
-    fn cookie(mut self, token: &str, production: bool) -> Self {
+    fn cookie(mut self, token: &str, cross_site: bool) -> Self {
         self.headers.push((
             "set-cookie",
             format!(
-                "codesip_session={token}; Max-Age=2592000; Path=/; HttpOnly; SameSite=Strict{}",
-                if production { "; Secure" } else { "" }
+                "codesip_session={token}; Max-Age=2592000; Path=/; HttpOnly; SameSite={}{}",
+                if cross_site { "None" } else { "Strict" },
+                if cross_site { "; Secure" } else { "" }
             ),
         ));
         self
@@ -418,7 +511,7 @@ fn dispatch(
         } else {
             Output::json(json!({"user":user}))?
         };
-        return Ok(output.cookie(&db::session(db, uid)?, state.production));
+        return Ok(output.cookie(&db::session(db, uid)?, state.cross_site_cookies));
     }
     let identity = identity.ok_or_else(|| ApiError::new(404, "接口不存在"))?;
     let uid = identity.user["id"].as_str().unwrap();
@@ -431,7 +524,11 @@ fn dispatch(
             let mut output = Output::json(json!({"ok":true}))?;
             output.headers.push((
                 "set-cookie",
-                "codesip_session=; Max-Age=0; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT".into(),
+                format!(
+                    "codesip_session=; Max-Age=0; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite={}{}",
+                    if state.cross_site_cookies { "None" } else { "Strict" },
+                    if state.cross_site_cookies { "; Secure" } else { "" },
+                ),
             ));
             return Ok(output);
         }
@@ -575,12 +672,12 @@ fn dispatch(
             ("POST", "sync") => db::sync(db, uid, id, &input)?,
             ("POST", "token") => json!({"token":db::issue_token(db,uid,id)?}),
             ("DELETE", "token") => {
-                db::library(db, uid, id)?;
+                db::library_kind(db, uid, id)?;
                 db.execute("DELETE FROM tokens WHERE library_id=?", [id])?;
                 json!({"ok":true})
             }
             ("DELETE", "") => {
-                db::library(db, uid, id)?;
+                db::library_kind(db, uid, id)?;
                 db.execute("DELETE FROM libraries WHERE id=?", [id])?;
                 json!({"ok":true})
             }
@@ -589,4 +686,116 @@ fn dispatch(
         return Output::json(value);
     }
     Err(ApiError::new(404, "接口不存在"))
+}
+
+#[cfg(test)]
+mod cors_tests {
+    use super::*;
+
+    fn state() -> State {
+        State {
+            pool: db::Pool::open(":memory:").unwrap(),
+            setup: "test-setup-token".into(),
+            cross_site_cookies: true,
+            origins: vec!["https://codesip-local.invalid".into()],
+            static_dir: String::new(),
+            deploy_mode: "self_hosted".into(),
+            jobs: Arc::new(tokio::sync::Semaphore::new(1)),
+            uploads: Arc::new(tokio::sync::Semaphore::new(1)),
+            rates: Mutex::new(HashMap::new()),
+            rate_limit: false,
+        }
+    }
+
+    fn headers(entries: &[(&str, &str)]) -> HeaderMap {
+        let mut result = HeaderMap::new();
+        for (name, value) in entries {
+            result.insert(name.parse::<axum::http::HeaderName>().unwrap(), value.parse().unwrap());
+        }
+        result
+    }
+
+    #[test]
+    fn cors_reflects_only_an_explicit_origin_and_credentials() {
+        let state = state();
+        let request = headers(&[("origin", "https://codesip-local.invalid")]);
+        let mut response = HeaderMap::new();
+        add_cors(&state, &request, &mut response);
+        assert_eq!(header(&response, "access-control-allow-origin"), "https://codesip-local.invalid");
+        assert_eq!(header(&response, "access-control-allow-credentials"), "true");
+
+        let hostile = headers(&[("origin", "https://evil.example")]);
+        let mut response = HeaderMap::new();
+        add_cors(&state, &hostile, &mut response);
+        assert!(header(&response, "access-control-allow-origin").is_empty());
+    }
+
+    #[test]
+    fn preflight_accepts_only_supported_methods_and_headers_from_allowlisted_apps() {
+        let state = state();
+        let request = headers(&[
+            ("origin", "https://codesip-local.invalid"),
+            ("access-control-request-method", "POST"),
+            ("access-control-request-headers", "content-type,authorization"),
+        ]);
+        assert!(preflight(&state, &request));
+
+        let mut hostile = request.clone();
+        hostile.insert("origin", "https://evil.example".parse().unwrap());
+        assert!(!preflight(&state, &hostile));
+        let mut custom_header = request.clone();
+        custom_header.insert("access-control-request-headers", "x-custom".parse().unwrap());
+        assert!(!preflight(&state, &custom_header));
+        let mut unsupported_method = request;
+        unsupported_method.insert("access-control-request-method", "TRACE".parse().unwrap());
+        assert!(!preflight(&state, &unsupported_method));
+    }
+
+    #[test]
+    fn production_session_cookie_supports_the_packaged_cross_origin_client() {
+        let cookie = Output::json(json!({"ok":true}))
+            .unwrap()
+            .cookie("session", true)
+            .headers
+            .into_iter()
+            .find(|(name, _)| *name == "set-cookie")
+            .unwrap()
+            .1;
+        assert!(cookie.contains("SameSite=None"));
+        assert!(cookie.contains("Secure"));
+        assert!(cookie.contains("HttpOnly"));
+    }
+
+    #[test]
+    fn capabilities_hide_the_data_plane_only_in_cloud_control_mode() {
+        let mut self_hosted = state();
+        let document = capabilities(&self_hosted);
+        assert_eq!(document["deploy_mode"], "self_hosted");
+        assert_eq!(document["modules"]["reader"], true);
+        assert_eq!(document["modules"]["conflicts"], true);
+        assert_eq!(document["modules"]["share"], true);
+        assert_eq!(document["storage"], "sqlite + cas");
+
+        self_hosted.deploy_mode = "cloud_control_only".into();
+        let document = capabilities(&self_hosted);
+        assert_eq!(document["deploy_mode"], "cloud_control_only");
+        assert_eq!(document["modules"]["devices"], true);
+        assert_eq!(document["modules"]["ai_hub"], true);
+        assert_eq!(document["modules"]["theme"], true);
+        assert_eq!(document["modules"]["reader"], false);
+        assert_eq!(document["modules"]["conflicts"], false);
+        assert_eq!(document["modules"]["share"], false);
+        assert_eq!(document["storage"], "control-plane only");
+    }
+
+    #[test]
+    fn page_csp_allows_wasm_only_for_workbench_static_dir() {
+        let web_policy = page_csp("dist/web");
+        assert!(web_policy.contains("script-src 'self';"));
+        assert!(!web_policy.contains("'wasm-unsafe-eval'"));
+
+        let workbench_policy = page_csp("dist/workbench");
+        assert!(workbench_policy.contains("script-src 'self' 'wasm-unsafe-eval';"));
+        assert!(!workbench_policy.contains("'unsafe-eval';"));
+    }
 }

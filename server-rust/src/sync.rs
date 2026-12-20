@@ -111,29 +111,90 @@ pub fn push(db: &Connection, uid: &str, input: &Value) -> Result<Value> {
         .optional()?
         .unwrap_or_else(|| device.into());
     let mut results = Vec::new();
-    for note in notes {
-        let id = string(note, "note_id")?;
-        let path = string(note, "file_path")?;
-        let deleted = note["is_deleted"].as_i64().unwrap_or(0) != 0;
-        let content = if deleted {
-            note["content"].as_str().unwrap_or("")
-        } else {
-            string(note, "content")?
-        };
-        let hash = if deleted {
-            String::new()
-        } else {
-            db::digest(content)
-        };
-        let time = note["updated_at"]
-            .as_i64()
-            .filter(|n| *n != 0)
-            .unwrap_or_else(db::now);
-        tx.execute("INSERT INTO server_changelog(user_id,note_id,file_path,content_hash,device_id,device_name,is_deleted,updated_at) VALUES(?,?,?,?,?,?,?,?)",params![uid,id,path,hash,device,name,deleted,time])?;
-        let seq = tx.last_insert_rowid();
-        tx.execute("INSERT INTO server_notes(note_id,user_id,file_path,content_hash,content,is_deleted,server_seq,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,note_id) DO UPDATE SET file_path=excluded.file_path,content_hash=excluded.content_hash,content=excluded.content,is_deleted=excluded.is_deleted,server_seq=excluded.server_seq,updated_at=excluded.updated_at",params![id,uid,path,hash,content,deleted,seq,time])?;
-        results.push(json!({"note_id":id,"server_seq":seq}));
+    {
+        let mut changelog = tx.prepare_cached(
+            "INSERT INTO server_changelog(user_id,note_id,file_path,content_hash,device_id,device_name,is_deleted,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+        )?;
+        let mut server_notes = tx.prepare_cached(
+            "INSERT INTO server_notes(note_id,user_id,file_path,content_hash,content,is_deleted,server_seq,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,note_id) DO UPDATE SET file_path=excluded.file_path,content_hash=excluded.content_hash,content=excluded.content,is_deleted=excluded.is_deleted,server_seq=excluded.server_seq,updated_at=excluded.updated_at",
+        )?;
+        for note in notes {
+            let id = string(note, "note_id")?;
+            let path = string(note, "file_path")?;
+            let deleted = note["is_deleted"].as_i64().unwrap_or(0) != 0;
+            let content = if deleted {
+                note["content"].as_str().unwrap_or("")
+            } else {
+                string(note, "content")?
+            };
+            let hash = if deleted {
+                String::new()
+            } else {
+                db::digest(content)
+            };
+            let time = note["updated_at"]
+                .as_i64()
+                .filter(|n| *n != 0)
+                .unwrap_or_else(db::now);
+            changelog.execute(params![uid, id, path, hash, device, name, deleted, time])?;
+            let seq = tx.last_insert_rowid();
+            server_notes.execute(params![id, uid, path, hash, content, deleted, seq, time])?;
+            results.push(json!({"note_id":id,"server_seq":seq}));
+        }
     }
     tx.commit()?;
     Ok(json!({"results":results}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asset_check_preserves_input_semantics() {
+        let pool = db::Pool::open(":memory:").unwrap();
+        let db = pool.get();
+        db.execute(
+            "INSERT INTO users VALUES('owner','owner@example.test','unused')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO users VALUES('other','other@example.test','unused')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO server_assets(asset_hash,user_id,byte_size,content,created_at) VALUES(?,?,?,?,?)",
+            params!["present", "owner", 1, b"x", 1],
+        )
+        .unwrap();
+
+        let result = check_assets(
+            &db,
+            "owner",
+            &json!({"hashes":["present","missing","present","odd/hash","missing"]}),
+        )
+        .unwrap();
+        assert_eq!(
+            result["missing_hashes"],
+            json!(["missing", "odd/hash", "missing"])
+        );
+        assert_eq!(
+            result["upload_urls"]["odd/hash"],
+            "/api/v1/assets/upload?hash=odd%2Fhash"
+        );
+        let other = check_assets(&db, "other", &json!({"hashes":["present"]})).unwrap();
+        assert_eq!(other["missing_hashes"], json!(["present"]));
+        assert_eq!(
+            check_assets(&db, "owner", &json!({"hashes":"invalid"})).unwrap(),
+            json!({"missing_hashes":[],"upload_urls":{}})
+        );
+        assert_eq!(
+            check_assets(&db, "owner", &json!({"hashes":[42]}))
+                .unwrap_err()
+                .0,
+            400
+        );
+    }
 }

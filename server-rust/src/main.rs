@@ -39,7 +39,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .parse::<u16>()?;
     let public =
         std::env::var("CODESIP_PUBLIC_URL").unwrap_or_else(|_| "http://127.0.0.1:4318".into());
-    let mut origins = vec![url::Url::parse(&public)?.origin().ascii_serialization()];
+    let public_url = url::Url::parse(&public)?;
+    let loopback_public = matches!(public_url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    if production && public_url.scheme() != "https" && !loopback_public {
+        return Err("CODESIP_PUBLIC_URL must use HTTPS in production".into());
+    }
+    let mut origins = vec![public_url.origin().ascii_serialization()];
+    origins.push("https://codesip-local.invalid".into());
+    if let Ok(value) = std::env::var("CODESIP_ALLOWED_ORIGINS") {
+        for entry in value.split(',').map(str::trim).filter(|entry| !entry.is_empty()) {
+            let parsed = url::Url::parse(entry)?;
+            if !matches!(parsed.scheme(), "http" | "https")
+                || (production && parsed.scheme() != "https")
+                || !parsed.username().is_empty()
+                || parsed.password().is_some()
+                || parsed.path() != "/"
+                || parsed.query().is_some()
+                || parsed.fragment().is_some()
+            {
+                return Err(format!("Invalid origin in CODESIP_ALLOWED_ORIGINS: {entry}").into());
+            }
+            let origin = parsed.origin().ascii_serialization();
+            if !origins.contains(&origin) {
+                origins.push(origin);
+            }
+        }
+    }
     if !production {
         origins.extend(
             [
@@ -51,12 +76,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map(String::from),
         );
     }
+    let deploy_mode = std::env::var("CODESIP_DEPLOY_MODE").unwrap_or_else(|_| "self_hosted".into());
+    if deploy_mode != "self_hosted" && deploy_mode != "cloud_control_only" {
+        return Err("CODESIP_DEPLOY_MODE must be self_hosted or cloud_control_only".into());
+    }
     let state = Arc::new(http::State {
         pool,
         setup,
-        production,
+        cross_site_cookies: production || std::env::var("CODESIP_CROSS_SITE_COOKIES").as_deref() == Ok("on"),
         origins,
         static_dir: std::env::var("CODESIP_STATIC_DIR").unwrap_or_else(|_| "dist/web".into()),
+        deploy_mode,
         jobs: Arc::new(tokio::sync::Semaphore::new(4)),
         uploads: Arc::new(tokio::sync::Semaphore::new(1)),
         rates: std::sync::Mutex::new(std::collections::HashMap::new()),

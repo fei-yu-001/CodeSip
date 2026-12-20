@@ -14,3 +14,10 @@
 .codesip-sync-settings h3 {
   margin-top: 24px;
 }
+.codesip-pairing {
+  width: 100%;
+  min-height: 120px;
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  resize: vertical;
+}
