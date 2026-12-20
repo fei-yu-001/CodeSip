@@ -2,25 +2,61 @@ import type { CSSProperties } from 'react';
 
 export type CodeSkin = 'obsidian' | 'paper';
 
+export interface WallpaperPreset {
+  id: string;
+  label: string;
+  url: string;
+  thumb: string;
+}
+
 export interface ThemeSettings {
   wallpaper: string;
+  wallpaperLabel?: string;
   blur: number;
   grain: number;
   codeSkin: CodeSkin;
 }
 
-export const wallpapers = [
-  { id: 'reading-desk', label: '晨间书桌', url: '/art/reading-desk.webp' },
-  { id: 'notes-study', label: '笔记时光', url: '/art/notes-study.webp' },
-  { id: 'code-study', label: '代码小站', url: '/art/code-study.webp' },
+export const wallpapers: WallpaperPreset[] = [
+  {
+    id: 'dawn-lake',
+    label: '晨曦湖光',
+    url: '/presets/dawn-lake.webp',
+    thumb: '/presets/dawn-lake-thumb.webp',
+  },
+  {
+    id: 'sunset-woods',
+    label: '落日檀林',
+    url: '/presets/sunset-woods.webp',
+    thumb: '/presets/sunset-woods-thumb.webp',
+  },
+  {
+    id: 'snow-moss',
+    label: '暮雪青苔',
+    url: '/presets/snow-moss.webp',
+    thumb: '/presets/snow-moss-thumb.webp',
+  },
+  {
+    id: 'glacier-ripple',
+    label: '冰川微澜',
+    url: '/presets/glacier-ripple.webp',
+    thumb: '/presets/glacier-ripple-thumb.webp',
+  },
 ];
 
 export const defaultTheme: ThemeSettings = {
   wallpaper: wallpapers[0].url,
+  wallpaperLabel: wallpapers[0].label,
   blur: 24,
   grain: 0.12,
   codeSkin: 'obsidian',
 };
+
+export function labelForWallpaper(theme: ThemeSettings): string {
+  const preset = wallpapers.find((item) => item.url === theme.wallpaper);
+  if (preset) return preset.label;
+  return theme.wallpaperLabel ?? '自定义壁纸';
+}
 
 export function themeVars(theme: ThemeSettings): CSSProperties {
   const dark = theme.codeSkin === 'obsidian';

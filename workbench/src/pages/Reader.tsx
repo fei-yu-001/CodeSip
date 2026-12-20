@@ -1,33 +1,30 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
-import {
-  BookOpen,
-  Clock,
-  FileText,
-  Folder,
-  KeyRound,
-  ListTree,
-  Lock,
-  ShieldCheck,
-  Unlock,
-} from 'lucide-react';
+import { BookOpen, KeyRound, Lock, ShieldCheck, Unlock } from 'lucide-react';
 import CodeBlock from '../CodeBlock';
-import { DEMO_PASSPHRASE, loadDemoVault, type DemoVault } from '../demoVault';
+import { DEMO_PASSPHRASE, type DemoVault } from '../demoVault';
+import type { NoteBenchmark } from '../demo';
 import type { Vault } from '../vault';
 
-interface Note {
+export interface DecryptedNote {
   id: string;
+  slug: string;
   title: string;
   folder: string;
+  breadcrumb: string[];
+  tags: string[];
   updated: string;
+  benchmark?: NoteBenchmark;
   body: string;
 }
 
 interface Props {
   vault: Vault;
+  demo: DemoVault | null;
   unlocked: boolean;
+  notes: DecryptedNote[];
   noteId: string | undefined;
   onSelectNote: (id: string) => void;
 }
@@ -55,7 +52,7 @@ function UnlockScreen({ disabled, busy, error, onUnlock }: UnlockProps) {
         <span className="unlock-icon">
           <Lock size={22} />
         </span>
-        <h2>解锁 Vault</h2>
+        <h2>解锁 E2EE 内存 Vault</h2>
         <p className="page-sub">
           主口令经 Argon2id 派生密钥，仅在内存中解封数据密钥；不写入 localStorage / IndexedDB，刷新或锁定即销毁。
         </p>
@@ -127,46 +124,9 @@ function UnlockScreen({ disabled, busy, error, onUnlock }: UnlockProps) {
   );
 }
 
-export default function Reader({ vault, unlocked, noteId, onSelectNote }: Props) {
-  const [demo, setDemo] = useState<DemoVault | null>(null);
-  const [notes, setNotes] = useState<Note[]>([]);
+export default function Reader({ vault, demo, unlocked, notes, noteId, onSelectNote }: Props) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void loadDemoVault().then((data) => {
-      if (!cancelled) setDemo(data);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!unlocked || !demo) {
-      setNotes([]);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const decoder = new TextDecoder();
-        const opened: Note[] = [];
-        for (const sealed of demo.notes) {
-          const plain = await vault.decrypt(sealed.blob);
-          const meta = JSON.parse(decoder.decode(plain)) as Omit<Note, 'id'>;
-          opened.push({ id: sealed.id, ...meta });
-        }
-        if (!cancelled) setNotes(opened);
-      } catch {
-        if (!cancelled) setNotes([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [unlocked, demo, vault]);
 
   const unlock = async (passphrase: string) => {
     if (!demo) return;
@@ -179,15 +139,15 @@ export default function Reader({ vault, unlocked, noteId, onSelectNote }: Props)
 
   if (!unlocked) {
     return (
-      <div className="page">
+      <div className="page reader-unlock-page">
         <header className="page-head">
           <div>
             <span className="eyebrow">
               <span className="eyebrow-dot" />
-              数据面 · 加密阅读
+              数据面 · 加密阅读库
             </span>
-            <h1>阅读器</h1>
-            <p className="page-sub">自部署模式下的轻量阅读入口，先解锁再读取密文块。</p>
+            <h1>阅读库</h1>
+            <p className="page-sub">自部署模式下的轻量阅读入口，先解锁内存 Vault 再读取密文块。</p>
           </div>
         </header>
         <UnlockScreen
@@ -200,22 +160,17 @@ export default function Reader({ vault, unlocked, noteId, onSelectNote }: Props)
     );
   }
 
-  const active = notes.find((note) => note.id === noteId) ?? notes[0];
-  const folders = notes.reduce<Record<string, Note[]>>((groups, note) => {
-    (groups[note.folder] ??= []).push(note);
-    return groups;
-  }, {});
-  const headings = active
-    ? active.body
-        .split('\n')
-        .map((line) => /^(#{2,3})\s+(.+)$/.exec(line))
-        .filter((match): match is RegExpExecArray => Boolean(match))
-        .map((match) => ({
-          level: match[1].length,
-          text: match[2].replace(/[`*_]/g, ''),
-          id: slugify(match[2]),
-        }))
-    : [];
+  const active =
+    notes.find((note) => note.id === noteId || note.slug === noteId) ?? notes[0];
+
+  const [leadBody, tailBody] = active
+    ? (() => {
+        const marker = '\n## ';
+        const idx = active.body.indexOf(marker);
+        if (idx === -1) return [active.body, ''];
+        return [active.body.slice(0, idx), active.body.slice(idx + 1)];
+      })()
+    : ['', ''];
 
   const heading =
     (Tag: 'h2' | 'h3') =>
@@ -224,101 +179,86 @@ export default function Reader({ vault, unlocked, noteId, onSelectNote }: Props)
       return <Tag id={slugify(text)}>{children}</Tag>;
     };
 
+  if (!active) {
+    return (
+      <div className="page">
+        <section className="panel unavailable">
+          <h2>正在解密密文块…</h2>
+          <p>若长时间未显示，请重新锁定后再试。</p>
+        </section>
+      </div>
+    );
+  }
+
   return (
-    <div className="page reader-layout">
-      <aside className="panel tree">
-        <header className="panel-head">
-          <h2>
-            <ListTree size={16} />
-            目录
-          </h2>
-          <span className="metric-hint">{notes.length} 篇</span>
-        </header>
-        {notes.length === 0 && <p className="metric-hint">正在解密密文块…</p>}
-        <div className="tree-groups">
-          {Object.entries(folders).map(([folder, items]) => (
-            <div key={folder} className="tree-group">
-              <span className="tree-group-label">
-                <Folder size={13} />
-                {folder}
-              </span>
-              <ul className="tree-list">
-                {items.map((note) => (
-                  <li key={note.id}>
-                    <button
-                      className={`tree-item ${active && note.id === active.id ? 'active' : ''}`}
-                      onClick={() => onSelectNote(note.id)}
-                    >
-                      <FileText size={15} />
-                      <span className="tree-title">{note.title}</span>
-                      <span className="tree-folder">{note.updated}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
+    <div className="reader-document">
+      <div className="reader-mobile-tabs" role="tablist" aria-label="笔记切换">
+        {notes.map((note) => (
+          <button
+            key={note.id}
+            type="button"
+            role="tab"
+            aria-selected={note.id === active.id}
+            className={`reader-tab ${note.id === active.id ? 'active' : ''}`}
+            onClick={() => onSelectNote(note.slug)}
+          >
+            {note.title}
+          </button>
+        ))}
+      </div>
+
+      <header className="article-head">
+        <nav className="article-breadcrumb" aria-label="知识库路径">
+          {active.breadcrumb.map((part, index) => (
+            <span key={`${part}-${index}`} className="article-crumb-seg">
+              {index > 0 && <span className="article-crumb-sep">/</span>}
+              <span>{part}</span>
+            </span>
           ))}
-        </div>
-        <p className="tree-note">
-          原型：演示笔记在内存中加密为密文块，解锁后解密；块 ID 为单用户域 HMAC。
-        </p>
-      </aside>
+        </nav>
 
-      <section className="reader-main">
-        {active ? (
-          <>
-            <header className="panel reader-head">
-              <div>
-                <span className="eyebrow">
-                  <span className="eyebrow-dot" />
-                  {active.folder}
-                </span>
-                <h1>{active.title}</h1>
-                <p className="reader-meta">
-                  <span>
-                    <Clock size={13} />
-                    更新于 {active.updated}
-                  </span>
-                  <span>
-                    <ShieldCheck size={13} />
-                    已在本机内存解密
-                  </span>
-                </p>
-              </div>
-              <button className="ghost-button" onClick={() => vault.lock()}>
-                <Lock size={14} />
-                <span>锁定</span>
-              </button>
-            </header>
-            <article className="paper">
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                rehypePlugins={[rehypeHighlight]}
-                components={{ pre: CodeBlock, h2: heading('h2'), h3: heading('h3') }}
-              >
-                {active.body}
-              </ReactMarkdown>
-            </article>
-          </>
-        ) : (
-          <section className="panel unavailable">
-            <h2>没有可显示的笔记</h2>
-            <p>解锁后未能解密示例密文块，请重新锁定后再试。</p>
-          </section>
-        )}
-      </section>
+        <h1 className="article-title">{active.title}</h1>
 
-      {active && headings.length > 0 && (
-        <aside className="toc">
-          <span className="toc-label">大纲</span>
-          <ul>
-            {headings.map((item, index) => (
-              <li key={`${item.id}-${index}`} className={`toc-level-${item.level}`}>
-                <a href={`#${item.id}`}>{item.text}</a>
-              </li>
+        <div className="article-meta-bar">
+          <div className="article-tags">
+            {active.tags.map((tag) => (
+              <span key={tag} className="tag-pill">
+                {tag}
+              </span>
             ))}
-          </ul>
-        </aside>
+          </div>
+          <span className="article-updated">更新时间: {active.updated}</span>
+        </div>
+      </header>
+
+      <article className="article-prose">
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          rehypePlugins={[rehypeHighlight]}
+          components={{ pre: CodeBlock, h2: heading('h2'), h3: heading('h3') }}
+        >
+          {leadBody}
+        </ReactMarkdown>
+      </article>
+
+      {active.benchmark && (
+        <section className="benchmark-bar" aria-label="量化指标对比">
+          <span className="benchmark-left">{active.benchmark.baseline}</span>
+          <span className="benchmark-vs">vs</span>
+          <span className="benchmark-right">{active.benchmark.optimized}</span>
+        </section>
+      )}
+
+      {tailBody && (
+        <article className="article-prose article-prose-tail">
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={[rehypeHighlight]}
+            components={{ pre: CodeBlock, h2: heading('h2'), h3: heading('h3') }}
+          >
+            {tailBody}
+          </ReactMarkdown>
+        </article>
       )}
     </div>
   );

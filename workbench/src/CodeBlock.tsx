@@ -38,14 +38,16 @@ export default function CodeBlock({ children, ...rest }: ComponentPropsWithoutRe
         <span className="code-lang">{language}</span>
         <div className="code-actions">
           <button
+            type="button"
             onClick={() => setWrap((value) => !value)}
             aria-label={wrap ? '切换为横向滚动' : '切换为自动折行'}
             aria-pressed={wrap}
           >
             <WrapText size={13} />
-            <span>{wrap ? '滚动' : '折行'}</span>
+            <span>{wrap ? '已折行' : '折行 / 滚动'}</span>
           </button>
-          <button onClick={copy} aria-label="复制代码">
+          <span className="code-sep" aria-hidden="true" />
+          <button type="button" onClick={copy} aria-label="复制代码" className={copied ? 'copied' : ''}>
             {copied ? <Check size={13} /> : <Copy size={13} />}
             <span>{copied ? '已复制' : '复制'}</span>
           </button>

@@ -1,9 +1,12 @@
-import { useState } from 'react';
 import { CheckCircle2, GitCompare, GitMerge, ShieldCheck, X } from 'lucide-react';
 import { conflicts } from '../demo';
 
-export default function Conflicts() {
-  const [resolved, setResolved] = useState<string[]>([]);
+interface Props {
+  resolved: string[];
+  onResolve: (id: string) => void;
+}
+
+export default function Conflicts({ resolved, onResolve }: Props) {
   const pending = conflicts.filter((item) => !resolved.includes(item.id));
 
   return (
@@ -14,7 +17,7 @@ export default function Conflicts() {
             <span className="eyebrow-dot" />
             并发冲突仲裁
           </span>
-          <h1>冲突</h1>
+          <h1>冲突仲裁</h1>
           <p className="page-sub">
             同一篇笔记在两台设备离线修改后上线会进入冲突队列；选择保留一侧或合并后写入新游标。
           </p>
@@ -78,17 +81,11 @@ export default function Conflicts() {
             </div>
           </div>
           <div className="conflict-actions">
-            <button
-              className="primary-button"
-              onClick={() => setResolved((current) => [...current, item.id])}
-            >
+            <button className="primary-button" onClick={() => onResolve(item.id)}>
               <GitMerge size={15} />
               <span>保留本机并提交</span>
             </button>
-            <button
-              className="ghost-button"
-              onClick={() => setResolved((current) => [...current, item.id])}
-            >
+            <button className="ghost-button" onClick={() => onResolve(item.id)}>
               <X size={15} />
               <span>保留另一端</span>
             </button>

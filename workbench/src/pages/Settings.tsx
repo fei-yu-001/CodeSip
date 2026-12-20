@@ -11,7 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { Capabilities } from '../capabilities';
-import { defaultTheme, themeVars, wallpapers, type ThemeSettings } from '../theme';
+import { defaultTheme, labelForWallpaper, themeVars, type ThemeSettings } from '../theme';
 
 interface Props {
   capabilities: Capabilities;
@@ -21,7 +21,7 @@ interface Props {
 }
 
 export default function SettingsPage({ capabilities, theme, onThemeChange, onOpenWorkshop }: Props) {
-  const wallpaper = wallpapers.find((item) => item.url === theme.wallpaper);
+  const wallpaperLabel = labelForWallpaper(theme);
   const dataPlane = capabilities.deploy_mode === 'self_hosted';
 
   return (
@@ -66,7 +66,7 @@ export default function SettingsPage({ capabilities, theme, onThemeChange, onOpe
             <dl className="profile-meta">
               <div>
                 <dt>当前壁纸</dt>
-                <dd>{wallpaper?.label ?? '自定义'}</dd>
+                <dd>{wallpaperLabel}</dd>
               </div>
               <div>
                 <dt>外框模糊</dt>

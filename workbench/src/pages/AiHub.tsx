@@ -43,7 +43,7 @@ export default function AiHub() {
             <span className="eyebrow-dot" />
             端侧直连 · 配置下发
           </span>
-          <h1>AI 中枢</h1>
+          <h1>AI 智能体</h1>
           <p className="page-sub">
             模型请求由端侧直连用户自己的渠道；这里只下发路由与 Prompt 配置，并接收脱敏用量计数。
           </p>

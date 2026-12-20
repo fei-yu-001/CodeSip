@@ -1,5 +1,5 @@
 import { wrapNewKey, type WrappedKey } from './crypto';
-import { notes } from './demo';
+import { notes, type NoteBenchmark } from './demo';
 import { Vault } from './vault';
 
 // Prototype vault: notes are encrypted at runtime with a fresh data key wrapped
@@ -8,7 +8,18 @@ export const DEMO_PASSPHRASE = 'codesip';
 
 export interface SealedNote {
   id: string;
+  slug: string;
   blob: Uint8Array;
+}
+
+export interface DecryptedNotePayload {
+  title: string;
+  folder: string;
+  breadcrumb: string[];
+  tags: string[];
+  updated: string;
+  benchmark?: NoteBenchmark;
+  body: string;
 }
 
 export interface DemoVault {
@@ -25,16 +36,18 @@ async function build(): Promise<DemoVault> {
   try {
     const sealed: SealedNote[] = [];
     for (const note of notes) {
-      const plaintext = new TextEncoder().encode(
-        JSON.stringify({
-          title: note.title,
-          folder: note.folder,
-          updated: note.updated,
-          body: note.body,
-        }),
-      );
+      const payload: DecryptedNotePayload = {
+        title: note.title,
+        folder: note.folder,
+        breadcrumb: note.breadcrumb,
+        tags: note.tags,
+        updated: note.updated,
+        ...(note.benchmark ? { benchmark: note.benchmark } : {}),
+        body: note.body,
+      };
+      const plaintext = new TextEncoder().encode(JSON.stringify(payload));
       const { id, blob } = await vault.seal(plaintext);
-      sealed.push({ id, blob });
+      sealed.push({ id, slug: note.id, blob });
     }
     return { wrapped, notes: sealed };
   } finally {

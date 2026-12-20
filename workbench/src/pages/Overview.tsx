@@ -129,12 +129,12 @@ export default function Overview({
             {capabilities.modules.reader && (
               <button className="primary-button" onClick={onOpenReader}>
                 <BookOpen size={15} />
-                <span>进入阅读器</span>
+                <span>进入阅读库</span>
               </button>
             )}
             <button className="ghost-button" onClick={onOpenWorkshop}>
               <Palette size={15} />
-              <span>主题工坊</span>
+              <span>壁纸与主题</span>
             </button>
             <button className="ghost-button" onClick={onOpenDevices}>
               <MonitorSmartphone size={15} />
@@ -304,7 +304,7 @@ export default function Overview({
                 </span>
                 <div className="activity-copy">
                   <strong>{conflicts.length} 条并发冲突等待仲裁</strong>
-                  <span>局域网同步协议笔记 · 双端离线修改</span>
+                  <span>{conflicts[0]?.note ?? '演示笔记'} · 双端离线修改</span>
                 </div>
                 <time>09:14</time>
               </li>

@@ -48,7 +48,7 @@ export default function Devices() {
             <span className="eyebrow-dot" />
             设备与配对
           </span>
-          <h1>设备</h1>
+          <h1>设备与安全</h1>
           <p className="page-sub">一次性 6 位配对码，5 分钟内有效；吊销后设备令牌立即失效。</p>
         </div>
         <span className="pill ok">{activeCount} 台在用</span>
