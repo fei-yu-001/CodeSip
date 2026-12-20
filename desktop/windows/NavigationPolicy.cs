@@ -4,7 +4,7 @@ namespace CodeSip.Desktop
 {
     internal static class NavigationPolicy
     {
-        internal const string HomeUrl = "https://codesip.ddyu.online/";
+        internal const string HomeUrl = "https://codesip-local.invalid/index.html";
         internal const string RuntimeHelpUrl = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
         private static bool TryWebUrl(string? value, out Uri uri)
@@ -21,7 +21,7 @@ namespace CodeSip.Desktop
 
         internal static bool IsApplicationUrl(string? value) =>
             TryWebUrl(value, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Port == 443 &&
-            string.Equals(uri.IdnHost, "codesip.ddyu.online", StringComparison.OrdinalIgnoreCase);
+            string.Equals(uri.IdnHost, "codesip-local.invalid", StringComparison.OrdinalIgnoreCase);
 
         internal static bool IsExternalWebUrl(string? value) =>
             TryWebUrl(value, out _) && !IsApplicationUrl(value);

@@ -1,5 +1,7 @@
 export const LOCAL_ORIGIN = 'https://codesip-local.invalid';
-export { CLOUD_ORIGIN, trustedCloud } from '../security/CloudPage';
+// The packaged reader is fully local; a cloud account only performs cross-origin
+// API calls, so no remote page origin is trusted for native capabilities.
+export const BUNDLE_NAME = 'io.github.feiyu001.codesip';
 export const CHUNK_SIZE = 48 * 1024;
 export const TEXT_LIMIT = 2 * 1024 * 1024;
 export const ZIP_LIMIT = 24 * 1024 * 1024;
@@ -16,11 +18,16 @@ export function validIncomingUri(uri: string): boolean {
   try {
     const decoded = decodeURIComponent(uri);
     const authority = decoded.slice(7).split('/')[0].toLowerCase();
-    return authority !== 'online.ddyu.codesip' && !/[\\\u0000-\u001f\u007f]/.test(decoded) &&
+    return authority !== BUNDLE_NAME && !/[\\\u0000-\u001f\u007f]/.test(decoded) &&
       !decoded.split('/').some((part: string) => part === '..' || part === '.');
   } catch (_) { return false; }
 }
 export function trustedLocal(value: string): boolean { return value === LOCAL_ORIGIN + '/local-reader.html'; }
+export function trustedApp(value: string): boolean {
+  return value === LOCAL_ORIGIN || value === LOCAL_ORIGIN + '/' ||
+    value.startsWith(LOCAL_ORIGIN + '/#') || value === LOCAL_ORIGIN + '/index.html' ||
+    value.startsWith(LOCAL_ORIGIN + '/index.html#');
+}
 export function shareType(name: string): string {
   if (/\.zip$/i.test(name)) return 'general.zip-archive';
   if (/\.(md|mdown|markdown|markdn)$/i.test(name)) return 'general.markdown';

@@ -4,6 +4,8 @@ $taskRoot = Split-Path -Parent $PSScriptRoot
 if ($env:OS -ne 'Windows_NT') { throw 'Build the Windows desktop app on Windows.' }
 Push-Location -LiteralPath $taskRoot
 try {
+    npm run build
+    if ($LASTEXITCODE -ne 0) { throw 'Production Web app build failed.' }
     dotnet restore desktop/windows/CodeSip.Desktop.csproj --locked-mode --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Desktop dependency restore failed.' }
     dotnet build desktop/windows/CodeSip.Desktop.csproj --configuration Release --no-restore --nologo
@@ -19,7 +21,14 @@ try {
     Copy-Item -LiteralPath (Join-Path $taskRoot 'LICENSE') -Destination (Join-Path $packageRoot 'LICENSE') -Force
     Copy-Item -LiteralPath (Join-Path $taskRoot 'desktop/README.md') -Destination (Join-Path $packageRoot 'README.md') -Force
     Copy-Item -LiteralPath (Join-Path $taskRoot 'desktop/THIRD-PARTY-NOTICES.txt') -Destination (Join-Path $packageRoot 'THIRD-PARTY-NOTICES.txt') -Force
+    $webRoot = Join-Path $packageRoot 'www'
+    if (Test-Path -LiteralPath $webRoot) { Remove-Item -LiteralPath $webRoot -Recurse -Force }
+    New-Item -ItemType Directory -Path $webRoot -Force | Out-Null
+    Copy-Item -Path (Join-Path $taskRoot 'dist/web/*') -Destination $webRoot -Recurse -Force
     $names += @('LICENSE', 'README.md', 'THIRD-PARTY-NOTICES.txt')
+    $names += @(Get-ChildItem -LiteralPath $webRoot -File -Recurse | ForEach-Object {
+        'www/' + $_.FullName.Substring($webRoot.Length).TrimStart([char[]]@('\', '/')).Replace('\', '/')
+    })
     $entries = @($names | ForEach-Object {
         $path = Join-Path $packageRoot $_
         [ordered]@{ name = $_; sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant(); bytes = (Get-Item -LiteralPath $path).Length }

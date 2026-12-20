@@ -1,17 +1,25 @@
 import { common } from '@kit.AbilityKit';
 import { FileBridge, FILE_BRIDGE_PERMISSION } from '../files/FileBridge';
+import { StorageBridge, STORAGE_PERMISSION } from '../files/StorageBridge';
+// #if oss
+import { LanSyncBridge, LAN_BRIDGE_PERMISSION } from '../lan/LanSyncBridge';
+import { QiqiBridge, QIQI_BRIDGE_PERMISSION } from '../qiqi/QiqiBridge';
+// #endif
 import { localAsset } from '../files/LocalAssets';
-import { LOCAL_ORIGIN, trustedCloud, trustedLocal } from '../files/FilePolicy';
+import { LOCAL_ORIGIN, trustedApp, trustedLocal } from '../files/FilePolicy';
 import { fileInbox } from '../files/FileInbox';
 import { webview } from '@kit.ArkWeb';
-import { QiqiBridge, QIQI_BRIDGE_PERMISSION } from '../qiqi/QiqiBridge';
 @Entry
 @Component
 struct Index {
   private controller: webview.WebviewController = new webview.WebviewController();
+  // #if oss
   private qiqi: QiqiBridge = new QiqiBridge(this.controller);
+  private lan: LanSyncBridge = new LanSyncBridge(this.controller);
+  // #endif
   private localController: webview.WebviewController = new webview.WebviewController();
   private files: FileBridge = new FileBridge(this.controller, this.getUIContext().getHostContext() as common.UIAbilityContext);
+  private storage: StorageBridge = new StorageBridge(this.controller, this.getUIContext().getHostContext() as common.UIAbilityContext);
   private localFiles: FileBridge = new FileBridge(this.localController, this.getUIContext().getHostContext() as common.UIAbilityContext);
   @StorageLink('codesipFileScreen') @Watch('updateActivity') fileScreen: boolean = false;
   @StorageLink('codesipForeground') @Watch('updateActivity') foreground: boolean = true;
@@ -20,38 +28,37 @@ struct Index {
   @State libraryMounted: boolean = false;
   aboutToAppear(): void {
     this.stopFileEvents = fileInbox.subscribe(() => this.notifyFiles());
-    try {
-      webview.WebCookieManager.configCookieSync('https://codesip.ddyu.online', '');
-    } catch (_) {}
   }
   aboutToDisappear(): void {
     this.stopFileEvents?.();
     this.stopFileEvents = undefined;
+    // #if oss
     this.qiqi.cancelAll();
+    this.lan.cancelAll();
     try { this.controller.deleteJavaScriptRegister('CodeSipQiqi'); } catch (_) {}
+    try { this.controller.deleteJavaScriptRegister('CodeSipLan'); } catch (_) {}
+    // #endif
     try { this.controller.deleteJavaScriptRegister('CodeSipFiles'); } catch (_) {}
+    try { this.controller.deleteJavaScriptRegister('CodeSipStorage'); } catch (_) {}
     try { this.localController.deleteJavaScriptRegister('CodeSipFiles'); } catch (_) {}
     try {
       webview.WebCookieManager.saveCookieSync();
     } catch (_) {}
   }
-  private fileEvent(controller: webview.WebviewController, local: boolean): void {
+  private notifyFiles(): void {
+    if (!this.foreground || (!this.fileScreen && !this.libraryMounted)) return;
+    const controller = this.fileScreen ? this.localController : this.controller;
     try {
-      if (!(local ? trustedLocal(controller.getUrl()) : trustedCloud(controller.getUrl()))) return;
+      if (!(this.fileScreen ? trustedLocal(controller.getUrl()) : trustedApp(controller.getUrl()))) return;
       // Constant main-frame script; untrusted file content is never interpolated.
       controller.runJavaScript("window.dispatchEvent(new Event('codesip:files-changed'))").catch(() => {});
     } catch (_) {}
   }
-  private notifyFiles(): void {
-    if (!this.foreground) return;
-    if (this.fileScreen) this.fileEvent(this.localController, true);
-    else if (this.libraryMounted) this.fileEvent(this.controller, false);
-  }
-  private activity(controller: webview.WebviewController, active: boolean, local: boolean): void {
+  private activity(controller: webview.WebviewController, active: boolean, preview: boolean): void {
     try {
       if (active) controller.onActive();
       else controller.onInactive();
-      if (!(local ? trustedLocal(controller.getUrl()) : trustedCloud(controller.getUrl()))) return;
+      if (!(preview ? trustedLocal(controller.getUrl()) : trustedApp(controller.getUrl()))) return;
       const script = active
         ? "window.__codesipActive=true;window.dispatchEvent(new Event('codesip:activity'))"
         : "window.__codesipActive=false;window.dispatchEvent(new Event('codesip:activity'))";
@@ -69,13 +76,21 @@ struct Index {
       // On an external cold launch the packaged reader is the only WebView.
       // Keep an existing library session mounted when a file arrives on a warm launch.
       if (!this.fileScreen || this.libraryMounted) {
-        Web({ src: 'https://codesip.ddyu.online', controller: this.controller })
+        Web({ src: LOCAL_ORIGIN + '/index.html', controller: this.controller })
+          // #if oss
           .javaScriptProxy({ object: this.qiqi, name: 'CodeSipQiqi', controller: this.controller,
             methodList: ['version', 'start', 'cancel'], permission: QIQI_BRIDGE_PERMISSION })
+          // #endif
           .onControllerAttached(() => {
             this.libraryMounted = true;
             this.controller.registerJavaScriptProxy(this.files, 'CodeSipFiles',
               ['version', 'events', 'read', 'pendingImport', 'acknowledgeImport', 'shareText', 'shareStatus'], [], FILE_BRIDGE_PERMISSION);
+            this.controller.registerJavaScriptProxy(this.storage, 'CodeSipStorage',
+              ['version', 'read', 'write', 'remove', 'list', 'readBlob', 'writeBlob', 'listBlobs'], [], STORAGE_PERMISSION);
+            // #if oss
+            this.controller.registerJavaScriptProxy(this.lan, 'CodeSipLan',
+              ['version', 'pair', 'unpair', 'request', 'cancelAll'], [], LAN_BRIDGE_PERMISSION);
+            // #endif
           })
           .javaScriptAccess(true)
           .domStorageAccess(true)
@@ -84,20 +99,18 @@ struct Index {
           .mixedMode(MixedMode.None)
           .zoomAccess(false)
           .cacheMode(CacheMode.Default)
-          .onPageBegin(() => { this.qiqi.cancelAll(); this.failed = false; })
-          .onPageEnd(() => {
-            this.updateActivity();
-            try {
-              webview.WebCookieManager.saveCookieSync();
-            } catch (_) {}
+          .onPageBegin(() => {
+            // #if oss
+            this.qiqi.cancelAll();
+            // #endif
+            this.failed = false;
           })
+          .onPageEnd(() => this.updateActivity())
+          .onInterceptRequest((event) => localAsset(event.request, this.getUIContext().getHostContext() as common.UIAbilityContext, true) as WebResourceResponse)
           .onErrorReceive((event) => {
             if (event && event.request.isMainFrame()) { this.failed = true; }
           })
-          .onOverrideUrlLoading((request: WebResourceRequest) => {
-            const url = request.getRequestUrl();
-            return !(url === 'https://codesip.ddyu.online' || url.startsWith('https://codesip.ddyu.online/'));
-          })
+          .onOverrideUrlLoading((request: WebResourceRequest) => !trustedApp(request.getRequestUrl()))
           .onSslErrorEventReceive((event) => { if (event) { event.handler.handleCancel(); } })
           .visibility(this.fileScreen ? Visibility.Hidden : Visibility.Visible)
           .width('100%')
@@ -107,9 +120,7 @@ struct Index {
         Column({ space: 20 }) {
           Text('CodeSip').fontSize(30).fontWeight(FontWeight.Medium).fontColor('#25414A')
           Text('暂时无法打开阅读空间').fontSize(18).fontColor('#202929')
-          Text('请检查网络，然后重试。已保存的离线内容由阅读器自动恢复。')
-            .fontSize(14).fontColor('#717F7D').textAlign(TextAlign.Center)
-          Button('重新连接').backgroundColor('#365E64').onClick(() => { this.failed = false; this.controller.refresh(); })
+          Button('重新加载').backgroundColor('#365E64').onClick(() => { this.failed = false; this.controller.refresh(); })
         }.padding(32).width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor('#F3F2ED')
       }
       if (this.fileScreen) {
@@ -123,7 +134,7 @@ struct Index {
           .mixedMode(MixedMode.None)
           .zoomAccess(false)
           .onPageEnd(() => this.updateActivity())
-          .onInterceptRequest((event) => localAsset(event.request, this.getUIContext().getHostContext() as common.UIAbilityContext))
+          .onInterceptRequest((event) => localAsset(event.request, this.getUIContext().getHostContext() as common.UIAbilityContext) as WebResourceResponse)
           .onOverrideUrlLoading((request: WebResourceRequest) => request.getRequestUrl() !== LOCAL_ORIGIN + '/local-reader.html')
           .onSslErrorEventReceive((event) => { if (event) event.handler.handleCancel(); })
           .width('100%').height('100%')

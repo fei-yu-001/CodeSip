@@ -2,39 +2,59 @@ import { webview } from '@kit.ArkWeb';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { fileInbox, ReceivedFile } from './FileInbox';
-import { trustedCloud, trustedLocal, validName, TEXT_LIMIT } from './FilePolicy';
+import { trustedLocal, trustedApp, validName, TEXT_LIMIT } from './FilePolicy';
 export const FILE_BRIDGE_PERMISSION = '{"javascriptProxyPermission":{"urlPermissionList":' +
-  '[{"scheme":"https","host":"codesip.ddyu.online","port":"","path":""},' +
-  '{"scheme":"https","host":"codesip-local.invalid","port":"","path":"/local-reader.html"}]}}';
+  '[{"scheme":"https","host":"codesip-local.invalid","port":"","path":""}]}}';
 interface ShareRequest { name: string; data: string; }
 export class FileBridge {
   private controller: webview.WebviewController;
   private context: common.UIAbilityContext;
   constructor(controller: webview.WebviewController, context: common.UIAbilityContext) { this.controller = controller; this.context = context; }
-  private allowed(local: boolean): boolean {
+  private page(value: string): boolean { return trustedLocal(value) || trustedApp(value); }
+  private allowed(): boolean {
     try {
       const main = this.controller.getUrl();
       const frame = this.controller.getLastJavascriptProxyCallingFrameUrl();
-      return local ? trustedLocal(main) && trustedLocal(frame) : trustedCloud(main) && trustedCloud(frame);
+      // One surface class at a time: the external-file reader and the full app
+      // never exchange a capability through a cross-class frame.
+      return this.page(main) && this.page(frame) && trustedLocal(main) === trustedLocal(frame);
     } catch (_) { return false; }
   }
-  version(): number { return this.allowed(true) || this.allowed(false) ? 1 : 0; }
-  events(): boolean { return this.allowed(true) || this.allowed(false); }
-  snapshot(): string { return this.allowed(true) ? fileInbox.snapshot() : '{}'; }
-  read(id: string, offset: number): string {
-    if (this.allowed(true)) return fileInbox.read(id, offset, false);
-    return this.allowed(false) ? fileInbox.read(id, offset, true) : '';
+  private allowedReader(): boolean {
+    try {
+      return trustedLocal(this.controller.getUrl()) &&
+        trustedLocal(this.controller.getLastJavascriptProxyCallingFrameUrl());
+    } catch (_) { return false; }
   }
-  pendingImport(): string { return this.allowed(false) ? fileInbox.pendingImport() : ''; }
-  acknowledgeImport(id: string): boolean { return this.allowed(false) && fileInbox.acknowledge(id); }
-  openLibrary(id: string): boolean { return this.allowed(true) && fileInbox.stageImport(id); }
-  close(): boolean { if (!this.allowed(true)) return false; fileInbox.close(); return true; }
+  private allowedApp(): boolean {
+    try {
+      return trustedApp(this.controller.getUrl()) &&
+        trustedApp(this.controller.getLastJavascriptProxyCallingFrameUrl());
+    } catch (_) { return false; }
+  }
+  version(): number { return this.allowed() ? 1 : 0; }
+  events(): boolean { return this.allowed(); }
+  snapshot(): string { return this.allowedReader() ? fileInbox.snapshot() : '{}'; }
+  read(id: string, offset: number): string {
+    if (!this.allowed()) return '';
+    try {
+      // Only the full app receives a file staged by the external reader.
+      return fileInbox.read(id, offset, trustedApp(this.controller.getUrl()));
+    } catch (_) { return ''; }
+  }
+  pendingImport(): string { return this.allowedApp() ? fileInbox.pendingImport() : ''; }
+  acknowledgeImport(id: string): boolean { return this.allowedApp() && fileInbox.acknowledge(id); }
+  openLibrary(id: string): boolean { return this.allowedReader() && fileInbox.stageImport(id); }
+  close(): boolean { if (!this.allowedReader()) return false; fileInbox.close(); return true; }
   share(id: string): boolean {
-    if (!this.allowed(true) || !fileInbox.current || fileInbox.current.id !== id) return false;
+    if (!this.allowedReader() || !fileInbox.current || fileInbox.current.id !== id) return false;
     return fileInbox.startShare(this.context, fileInbox.current);
   }
   shareText(request: string): boolean {
-    if (!this.allowed(false) || typeof request !== 'string' || request.length > TEXT_LIMIT * 4 / 3 + 1024) return false;
+    // Only the full app exports a file by value; the external reader shares its
+    // own receipt through share(), so the staged copy cannot be re-exported.
+    if (!this.allowedApp()) return false;
+    if (typeof request !== 'string' || request.length > TEXT_LIMIT * 4 / 3 + 1024) return false;
     try {
       const data: ShareRequest = JSON.parse(request) as ShareRequest;
       if (typeof data.name !== 'string' || !validName(data.name) || /\.zip$/i.test(data.name) || typeof data.data !== 'string' ||
@@ -44,5 +64,5 @@ export class FileBridge {
       return fileInbox.startShare(this.context, new ReceivedFile(data.name, bytes));
     } catch (_) { return false; }
   }
-  shareStatus(): string { return this.allowed(true) || this.allowed(false) ? fileInbox.shareState() : ''; }
+  shareStatus(): string { return this.allowed() ? fileInbox.shareState() : ''; }
 }

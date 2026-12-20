@@ -54,24 +54,25 @@ internal static class Program
         var count = 0;
         void Check(bool value, string label) { if (!value) throw new Exception(label); count++; }
         foreach (var url in new[] {
-            "https://codesip.ddyu.online/", "https://codesip.ddyu.online:443/learning?a=1#read",
-            "https://CODESIP.DDYU.ONLINE/api/files/hello%20world.md",
+            "https://codesip-local.invalid/", "https://codesip-local.invalid:443/learning?a=1#read",
+            "https://CODESIP-LOCAL.INVALID/index.html#notes",
         }) Check(NavigationPolicy.IsApplicationUrl(url), "Trusted application URL rejected");
         foreach (var url in new string?[] {
-            null, "", " ", "/relative", "http://codesip.ddyu.online/", "https://codesip.ddyu.online:444/",
-            "https://codesip.ddyu.online.evil.test/", "https://evil.test/codesip.ddyu.online/",
-            "https://codesip.ddyu.online@evil.test/", "https://evil@codesip.ddyu.online/",
-            "https://codesip.ddyu.online./", "javascript:alert(1)", "file:///C:/Windows/win.ini",
-            "data:text/html,hi", "about:blank", "ms-settings:", "https://codesip.ddyu.online/\nsecret",
-            "https://codesip.ddyu.online\\@evil.test/", "blob:https://codesip.ddyu.online/id",
+            null, "", " ", "/relative", "http://codesip-local.invalid/", "https://codesip-local.invalid:444/",
+            "https://codesip-local.invalid.evil.test/", "https://evil.test/codesip-local.invalid/",
+            "https://codesip-local.invalid@evil.test/", "https://evil@codesip-local.invalid/",
+            "https://codesip-local.invalid./", "javascript:alert(1)", "file:///C:/Windows/win.ini",
+            "data:text/html,hi", "about:blank", "ms-settings:", "https://codesip-local.invalid/\nsecret",
+            "https://codesip-local.invalid\\@evil.test/", "blob:https://codesip-local.invalid/id",
+            "https://codesip.ddyu.online/",
         }) Check(!NavigationPolicy.IsApplicationUrl(url), "Untrusted application URL accepted");
         Check(NavigationPolicy.IsExternalWebUrl("https://example.org/docs"), "HTTPS external link rejected");
         Check(NavigationPolicy.IsExternalWebUrl("http://example.org/docs"), "HTTP external link rejected");
         foreach (var url in new[] { NavigationPolicy.HomeUrl, "javascript:alert(1)", "file:///x", "ms-settings:",
             "https://user:password@example.org/", "cmd.exe", "https://example.org/\r\n" })
             Check(!NavigationPolicy.IsExternalWebUrl(url), "Unsafe external link accepted");
-        Check(NavigationPolicy.IsApplicationDownload("blob:https://codesip.ddyu.online/123"), "Blob download rejected");
-        Check(NavigationPolicy.IsApplicationDownload("https://codesip.ddyu.online/api/file"), "Project download rejected");
+        Check(NavigationPolicy.IsApplicationDownload("blob:https://codesip-local.invalid/123"), "Blob download rejected");
+        Check(NavigationPolicy.IsApplicationDownload("https://codesip-local.invalid/api/file"), "Project download rejected");
         foreach (var url in new[] { "blob:https://example.org/id", "blob:null/id", "file:///x", "data:text/plain,x" })
             Check(!NavigationPolicy.IsApplicationDownload(url), "Foreign download accepted");
         var temp = Path.Combine(Path.GetTempPath(), "codesip-desktop-placement-" + Guid.NewGuid().ToString("N"));

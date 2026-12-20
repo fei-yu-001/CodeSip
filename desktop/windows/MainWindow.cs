@@ -171,6 +171,10 @@ namespace CodeSip.Desktop
         {
             if (coreConfigured) return;
             var core = browser.CoreWebView2;
+            var assets = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "www");
+            if (Directory.Exists(assets))
+                core.SetVirtualHostNameToFolderMapping("codesip-local.invalid", assets,
+                    CoreWebView2HostResourceAccessKind.Allow);
             var settings = core.Settings;
             settings.AreHostObjectsAllowed = false;
             settings.IsWebMessageEnabled = false;

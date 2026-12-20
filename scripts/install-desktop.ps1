@@ -5,20 +5,37 @@ $manifest = Get-Content -LiteralPath (Join-Path $packageRoot 'manifest.json') -R
 if ($manifest.product -ne 'CodeSip' -or $manifest.architecture -ne 'x64' -or $manifest.version -notmatch '^\d+\.\d+\.\d+$') {
     throw 'Unexpected desktop package.'
 }
-$expected = @('CodeSip.exe', 'CodeSip.exe.config', 'Microsoft.Web.WebView2.Core.dll',
+$required = @('CodeSip.exe', 'CodeSip.exe.config', 'Microsoft.Web.WebView2.Core.dll',
     'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll', 'LICENSE', 'README.md', 'THIRD-PARTY-NOTICES.txt')
-if (@($manifest.files).Count -ne $expected.Count) { throw 'Unexpected desktop package files.' }
-foreach ($name in $expected) {
-    $entries = @($manifest.files | Where-Object { $_.name -ceq $name })
-    if ($entries.Count -ne 1) { throw "Missing package file: $name" }
-    $hash = (Get-FileHash -LiteralPath (Join-Path $packageRoot $name) -Algorithm SHA256).Hash
-    if ($hash -ine $entries[0].sha256) { throw "Package hash mismatch: $name" }
+$entries = @($manifest.files)
+$names = @($entries | ForEach-Object { [string]$_.name })
+if (($names | Select-Object -Unique).Count -ne $names.Count) { throw 'Duplicate desktop package paths.' }
+foreach ($name in $required) {
+    if ($names -cnotcontains $name) { throw "Missing package file: $name" }
+}
+$packagePrefix = [IO.Path]::GetFullPath($packageRoot).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+foreach ($entry in $entries) {
+    $name = [string]$entry.name
+    if (($required -cnotcontains $name) -and
+        (-not $name.StartsWith('www/', [StringComparison]::Ordinal) -or
+         $name.Contains('\\') -or
+         ($name.Split('/') -contains '..') -or
+         ($name.Split('/') -contains '.'))) {
+        throw "Unexpected desktop package path: $name"
+    }
+    $source = [IO.Path]::GetFullPath((Join-Path $packageRoot $name))
+    if (-not $source.StartsWith($packagePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Package path escapes its root: $name"
+    }
+    $item = Get-Item -LiteralPath $source -ErrorAction Stop
+    $hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+    if ($hash -ine $entry.sha256 -or $item.Length -ne $entry.bytes) { throw "Package integrity check failed: $name" }
 }
 $exeHash = ($manifest.files | Where-Object name -eq 'CodeSip.exe').sha256.Substring(0, 12)
 $programRoot = [IO.Path]::GetFullPath((Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs/CodeSip'))
 $installRoot = Join-Path $programRoot "$($manifest.version)-$exeHash"
 New-Item -ItemType Directory -Path $installRoot -Force | Out-Null
-foreach ($name in $expected) {
+foreach ($name in $names) {
     $target = Join-Path $installRoot $name
     if ((Test-Path -LiteralPath $target) -and
         (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ieq

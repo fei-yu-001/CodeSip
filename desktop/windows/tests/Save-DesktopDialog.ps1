@@ -19,8 +19,13 @@ $nameCondition = New-Object System.Windows.Automation.PropertyCondition([System.
 $dialogCondition = New-Object System.Windows.Automation.AndCondition($pidCondition, $nameCondition)
 $dialog = $null
 while ([DateTime]::UtcNow -lt $deadline) {
-    $dialog = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $dialogCondition)
-    if ($null -ne $dialog) { break }
+    try {
+        $dialog = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $dialogCondition)
+        if ($null -ne $dialog) { break }
+    } catch [System.Runtime.InteropServices.COMException] {
+        Start-Sleep -Milliseconds 100
+        continue
+    }
     Start-Sleep -Milliseconds 100
 }
 if ($null -eq $dialog) { throw 'The application save dialog did not open.' }

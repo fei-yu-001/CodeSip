@@ -1,6 +1,6 @@
 {
   "app": {
-    "bundleName": "online.ddyu.codesip",
+    "bundleName": "io.github.feiyu001.codesip",
     "vendor": "CodeSip",
     "versionCode": 10008,
     "versionName": "0.1.8",

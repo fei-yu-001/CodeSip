@@ -3,13 +3,14 @@ import { rcp } from '@kit.RemoteCommunicationKit';
 import { util, url } from '@kit.ArkTS';
 import { deviceInfo, BusinessError } from '@kit.BasicServicesKit';
 
-const ORIGIN = 'https://codesip.ddyu.online';
+const ORIGIN = 'https://codesip-local.invalid';
 const RESPONSE_LIMIT = 4 * 1024 * 1024;
 // Permission filtering plus a calling-frame check: imported documents never get this capability.
 export const QIQI_BRIDGE_PERMISSION = '{"javascriptProxyPermission":{"urlPermissionList":' +
-  '[{"scheme":"https","host":"codesip.ddyu.online","port":"","path":""}]}}';
+  '[{"scheme":"https","host":"codesip-local.invalid","port":"","path":""}]}}';
 interface BridgeRequest {
   id: string;
+  method?: string;
   endpoint: string;
   authorization: string;
   body: string;
@@ -66,21 +67,28 @@ export class QiqiBridge {
     if (!this.allowed()) { return 'unavailable'; }
     if (typeof raw !== 'string' || raw.length > 1100000 || typeof callback !== 'function') { return 'invalid'; }
     let input: BridgeRequest;
+    let method: 'GET' | 'POST' = 'POST';
     try {
       input = JSON.parse(raw) as BridgeRequest;
       if (!input || typeof input.id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(input.id) ||
+        (input.method !== undefined && input.method !== 'GET' && input.method !== 'POST') ||
         typeof input.endpoint !== 'string' || input.endpoint.length > 4096 ||
         typeof input.authorization !== 'string' || input.authorization.length > 4103 ||
         /[\r\n]/.test(input.authorization) ||
         (input.authorization !== '' && !input.authorization.startsWith('Bearer ')) ||
         typeof input.body !== 'string' || input.body.length > 1048576) { return 'invalid'; }
+      method = input.method === 'GET' ? 'GET' : 'POST';
       const endpoint = url.URL.parseURL(input.endpoint);
       const local = ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
       if ((endpoint.protocol !== 'https:' && !(local && endpoint.protocol === 'http:')) ||
-        endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
-        !endpoint.pathname.endsWith('/chat/completions')) { return 'invalid'; }
-      // Reject malformed JSON before sending credentials. Do not interpret or execute its content.
-      JSON.parse(input.body);
+        endpoint.username || endpoint.password || endpoint.search || endpoint.hash) { return 'invalid'; }
+      if (method === 'GET') {
+        if (!endpoint.pathname.endsWith('/models') || input.body !== '') { return 'invalid'; }
+      } else {
+        if (!endpoint.pathname.endsWith('/chat/completions')) { return 'invalid'; }
+        // Reject malformed JSON before sending credentials. Do not interpret or execute its content.
+        JSON.parse(input.body);
+      }
     } catch (_) { return 'invalid'; }
     if (this.pending.size > 0) { return 'busy'; }
     let session: rcp.Session;
@@ -114,13 +122,15 @@ export class QiqiBridge {
         if (status >= 200) { current.status = status; }
       };
     }
-    const headers: rcp.RequestHeaders = {
-      'content-type': 'application/json', 'accept': 'text/event-stream, application/json', 'cache-control': 'no-store',
-    };
+    const headers: rcp.RequestHeaders = method === 'GET'
+      ? { 'accept': 'application/json', 'cache-control': 'no-store' }
+      : { 'content-type': 'application/json', 'accept': 'text/event-stream, application/json', 'cache-control': 'no-store' };
     if (input.authorization) { headers['authorization'] = input.authorization; }
     let request: rcp.Request;
     try {
-      request = new rcp.Request(input.endpoint, 'POST', headers, input.body);
+      request = method === 'GET'
+        ? new rcp.Request(input.endpoint, 'GET', headers)
+        : new rcp.Request(input.endpoint, 'POST', headers, input.body);
       request.configuration = {
         transfer: { autoRedirect: false, timeout: { connectMs: 20000, transferMs: 120000, inactivityMs: 60000 } },
         security: { remoteValidation: 'system' },

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The reading assistant reaches localhost model servers and the LAN bridge
+     reaches paired private-address computers over plain HTTP. Both validate
+     their targets in Java; WebView requests stay on HTTPS through the page CSP. -->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

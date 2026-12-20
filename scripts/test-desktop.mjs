@@ -2,7 +2,7 @@
 // No production requests, credentials or user documents are needed.
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, cp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
 import assert from 'node:assert/strict';
@@ -21,11 +21,15 @@ for (const args of [
   if (result.status !== 0) throw new Error('Desktop test build failed.');
 }
 const testExe = path.resolve('desktop/windows/tests/bin/Release/net48/CodeSip.Desktop.Tests.exe');
+const testRoot = path.dirname(testExe);
+await rm(path.join(testRoot, 'www'), { recursive: true, force: true });
+await cp(path.resolve('dist/web'), path.join(testRoot, 'www'), { recursive: true });
 const policies = spawnSync(testExe, [], { stdio: 'inherit', windowsHide: true });
 if (policies.status !== 0) throw new Error('Desktop policy checks failed.');
 await mkdir('.local/desktop-20261203', { recursive: true });
 const runRoot = await mkdtemp(path.resolve('.local/desktop-20261203/run-'));
 const origin = 'https://codesip.ddyu.online';
+const localOrigin = 'https://codesip-local.invalid';
 const child = startRust({
   HOST: '127.0.0.1',
   PORT: '0',
@@ -33,6 +37,8 @@ const child = startRust({
   CODESIP_DB: path.join(runRoot, 'synthetic.sqlite'),
   CODESIP_SETUP_TOKEN: 'desktop-test-setup-key',
   CODESIP_PUBLIC_URL: origin,
+  CODESIP_ALLOWED_ORIGINS: localOrigin,
+  CODESIP_CROSS_SITE_COOKIES: 'on',
   CODESIP_RATE_LIMIT: 'off',
 });
 let app;
@@ -144,6 +150,18 @@ try {
     await context.route('**/*', async (route) => {
       const incoming = route.request();
       const url = new URL(incoming.url());
+      if (url.origin === localOrigin) {
+        if (url.pathname === '/desktop-test-permissions') {
+          await route.fulfill({
+            status: 200,
+            contentType: 'text/html',
+            body: '<title>Permission test</title><body>Permission test</body>',
+          });
+          return;
+        }
+        await route.continue();
+        return;
+      }
       if (url.origin !== origin) {
         if (probingForeignNavigation && url.origin === 'https://example.invalid') blockedProbes++;
         else if (url.protocol === 'http:' || url.protocol === 'https:')
@@ -151,20 +169,8 @@ try {
         await route.abort();
         return;
       }
-      if (failDocuments && incoming.isNavigationRequest()) {
+      if (failDocuments) {
         await route.abort('internetdisconnected');
-        return;
-      }
-      if (url.pathname === '/sw.js') {
-        await route.fulfill({ status: 404, body: '' });
-        return;
-      }
-      if (url.pathname === '/desktop-test-permissions') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'text/html',
-          body: '<title>Permission test</title><body>Permission test</body>',
-        });
         return;
       }
       const headers = { ...incoming.headers(), host: new URL(local).host };
@@ -178,19 +184,41 @@ try {
       await route.fulfill({ response });
     });
     const page = context.pages()[0];
+    await page.addInitScript((serverOrigin) => localStorage.setItem('codesip:server-url', serverOrigin), origin);
     page.on('pageerror', (error) => errors.push(error.message));
     return page;
   }
   let page = await launch();
-  await check('real WebView2 opens the login page without a native bridge', async () => {
-    await page.goto(origin);
-    await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible();
+  await check('real WebView2 opens the complete local reader without a native bridge', async () => {
+    await page.goto(localOrigin + '/index.html');
+    await expect(page.getByRole('heading', { name: '代码项目', exact: true })).toBeVisible();
     assert.equal(await page.evaluate(() => typeof window.CodeSipQiqi), 'undefined');
   });
-  await check('account login works in the desktop view', async () => {
+  await check('local ZIP import and reading work before connecting a server', async () => {
+    const localArchive = Buffer.from(
+      zipSync({ 'README.md': strToU8('# Local desktop project' + String.fromCharCode(10, 10) + 'Offline content.') }),
+    );
+    await page.getByRole('button', { name: '导入项目', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '导入本机代码项目', exact: true });
+    await dialog.getByLabel('选择 ZIP 文件或文档').setInputFiles({
+      name: 'local-desktop.zip', mimeType: 'application/zip', buffer: localArchive,
+    });
+    await expect(dialog.getByText('已验证 1 个文件')).toBeVisible();
+    await dialog.getByRole('button', { name: '导入并开始阅读', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Local desktop project', exact: true })).toBeVisible();
+    assert.equal(await page.evaluate(() => typeof window.CodeSipQiqi), 'undefined');
+  });
+  await check('optional BYOS login works in the desktop view', async () => {
+    await page.getByRole('button', { name: '账号与退出', exact: true }).click();
+    await page.getByRole('dialog', { name: '当前账号', exact: true })
+      .getByRole('button', { name: '连接同步服务器', exact: true })
+      .click();
+    await page.getByLabel('同步服务器').fill(origin);
+    await page.getByRole('button', { name: '检查服务器地址', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '欢迎回来', exact: true })).toBeVisible();
     await page.getByLabel('账号', { exact: true }).fill('desktop-learner');
     await page.getByLabel('密码', { exact: true }).fill('desktop-synthetic-password');
-    await page.getByRole('button', { name: '进入 CodeSip', exact: true }).click();
+    await page.getByRole('button', { name: '登录并同步', exact: true }).click();
     await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
   });
   await check('project import accepts a file chosen from the desktop', async () => {
@@ -204,7 +232,7 @@ try {
     await expect(page.getByRole('heading', { name: 'Desktop learning' })).toBeVisible();
   });
   await check('markdown links and readonly code work at the native window size', async () => {
-    await page.goto(`${origin}/#code/${id}?file=README.md`);
+    await page.goto(`${localOrigin}/index.html#code/${id}?file=README.md`);
     await expect(page.getByRole('heading', { name: 'Desktop learning' })).toBeVisible();
     await page.getByRole('link', { name: 'Next lesson', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Next lesson', exact: true })).toBeVisible();
@@ -307,7 +335,7 @@ try {
     });
   });
   await check('camera access and scripted popup windows remain blocked', async () => {
-    await page.goto(origin + '/desktop-test-permissions');
+    await page.setContent('<title>Permission test</title><body>Permission test</body>');
     const result = await page.evaluate(async () => {
       try {
         const media = await navigator.mediaDevices.getUserMedia({ video: true });
@@ -329,28 +357,32 @@ try {
     await page.goto('https://example.invalid/desktop-test').catch(() => {});
     await expectOutput(/NAV-START \d+ True/);
     probingForeignNavigation = false;
-    assert.equal(page.url().startsWith(origin), true);
-    await page.goto(origin);
-    await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
+    assert.equal(page.url().startsWith(localOrigin), true);
+    await page.goto(localOrigin + '/index.html');
   });
-  await check('network failure offers a native retry and recovers', async () => {
+  await check('an unavailable BYOS server does not block the local reader', async () => {
     failDocuments = true;
-    await page.reload().catch(() => {});
-    await expectOutput(/NAV-DONE \d+ False Disconnected True/);
-    app.stdin.write('status\n');
-    await expectOutput(/STATUS True/);
+    await page.goto(localOrigin + '/index.html#code');
+    await expect(page.getByRole('heading', { name: '代码项目', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '账号与退出', exact: true }).click();
+    await page.getByRole('dialog', { name: '当前账号', exact: true })
+      .getByRole('button', { name: '连接同步服务器', exact: true })
+      .click();
+    await page.getByRole('button', { name: '检查服务器地址', exact: true }).click();
+    await expect(page.locator('.toast')).toContainText('Failed to fetch');
+    await page.getByRole('button', { name: '返回本机空间', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '代码项目', exact: true })).toBeVisible();
     failDocuments = false;
-    app.stdin.write('retry\n');
-    await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
   });
-  await check('login and local preferences survive a desktop restart', async () => {
+  await check('BYOS session and local preferences survive a desktop restart', async () => {
     await page.evaluate(() => {
       localStorage.setItem('desktop-test-marker', 'persisted');
     });
     await closeApp();
     page = await launch();
-    await page.goto(origin);
+    await page.goto(localOrigin + '/index.html');
     await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toBeVisible();
+    await expect(page.locator('.profile strong')).toHaveText('desktop-learner');
     assert.equal(
       await page.evaluate(() => localStorage.getItem('desktop-test-marker')),
       'persisted',

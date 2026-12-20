@@ -2,20 +2,33 @@
 // interceptor. Chromium and the document bridge stand in for ArkWeb and the phone.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
-import { unzipSync, strFromU8 } from 'fflate';
+import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { chromium, expect } from '@playwright/test';
 
 const hap = process.argv[2];
-if (!hap) throw new Error('Usage: node scripts/verify-harmony-local.mjs <signed.hap>');
+if (!hap) throw new Error('Usage: node scripts/verify-harmony-local.mjs <file.hap|file.app> [store|oss]');
 const archive = await readFile(hap);
+const body = hap.endsWith('.app') ? unzipSync(archive)['entry-default.hap'] : archive;
+assert.ok(body, 'Missing entry HAP');
 const prefix = 'resources/rawfile/local-reader/';
-const files = unzipSync(archive, {
-  filter: ({ name }) => name === 'module.json' || name.startsWith(prefix),
+const appPrefix = 'resources/rawfile/app/';
+const files = unzipSync(body, {
+  filter: ({ name }) => name === 'module.json' || name.endsWith('.abc') || name.startsWith(prefix) || name.startsWith(appPrefix),
 });
 const { app, module } = JSON.parse(strFromU8(files['module.json']));
-assert.equal(app.bundleName, 'online.ddyu.codesip');
+const permissions = (module.requestPermissions ?? []).map(({ name }) => name);
+const edition = process.argv[3] ?? 'oss';
+assert.ok(['store', 'oss'].includes(edition), 'Expected store or oss edition');
+const store = edition === 'store';
+for (const name of ['ohos.permission.INTERNET', 'ohos.permission.GET_NETWORK_INFO'])
+  assert.equal(permissions.includes(name), !store, name);
+const bytecode = Buffer.concat(Object.entries(files).filter(([name]) => name.endsWith('.abc')).map(([, bytes]) => bytes));
+assert.ok(bytecode.includes('CodeSipStorage'));
+for (const bridge of ['CodeSipLan', 'CodeSipQiqi'])
+  assert.equal(bytecode.includes(bridge), !store, bridge);
+assert.equal(app.bundleName, 'io.github.feiyu001.codesip');
 const skills = module.abilities.find((ability) => ability.name === 'EntryAbility').skills;
 for (const action of ['ohos.want.action.viewData', 'ohos.want.action.sendData']) {
   const skill = skills.find((entry) => entry.actions.includes(action));
@@ -47,6 +60,14 @@ const compiled = await build({
   bundle: true,
   format: 'esm',
   write: false,
+  plugins: store ? [{
+    name: 'store-network-policy',
+    setup(builder) {
+      builder.onLoad({ filter: /NetworkPolicy\.ets$/ }, () => ({
+        contents: 'export const NETWORK_ENABLED = false;', loader: 'ts',
+      }));
+    },
+  }] : [],
 });
 const { localAsset } = await import(
   `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].contents).toString('base64')}`
@@ -81,11 +102,29 @@ const resourceManager = {
 const origin = 'https://codesip-local.invalid';
 const respond = (url, method) =>
   localAsset({ getRequestUrl: () => url, getRequestMethod: () => method }, { resourceManager });
-const packaged = Object.keys(files).filter(
-  (name) => name.startsWith(prefix) && !name.endsWith('/'),
+const external = localAsset({
+  getRequestUrl: () => 'https://fixture.invalid/test', getRequestMethod: () => 'GET',
+}, { resourceManager }, true);
+if (store) {
+  assert.equal(external.status, 404);
+  assert.match(respond(origin + '/index.html', 'GET').headers['Content-Security-Policy'], /connect-src 'none'/);
+} else assert.equal(external, null);
+assert.ok(!Object.keys(files).some((name) => name.startsWith(prefix)), 'Duplicate reader assets');
+const packagedApp = Object.keys(files).filter(
+  (name) => name.startsWith(appPrefix) && !name.endsWith('/'),
 );
-for (const file of packaged)
-  assert.equal(respond(`${origin}/${file.slice(prefix.length)}`, 'GET').status, 200, file);
+assert.ok(packagedApp.includes(appPrefix + 'index.html'), 'Complete reader entry missing from HAP');
+assert.ok(packagedApp.includes(appPrefix + 'local-reader.html'), 'File preview missing from HAP');
+assert.ok(!packagedApp.includes(appPrefix + 'sw.js'), 'Web updater in offline bundle');
+assert.equal(packagedApp.includes(appPrefix + 'codesip-obsidian.zip'), !store);
+for (const component of ['QiqiPanel', 'qiqiAgent', 'LanSyncDialog', 'AccountDialog']) {
+  assert.equal(packagedApp.some((name) => name.includes('/assets/' + component + '-')), !store, component);
+}
+assert.ok(packagedApp.some((name) => /\/assets\/main-[^/]+\.js$/.test(name)), 'Complete app bundle missing from HAP');
+for (const file of packagedApp) {
+  const urlPath = file.slice(appPrefix.length);
+  assert.equal(respond(`${origin}/${urlPath}`, 'GET').status, 200, file);
+}
 const browser = await chromium.launch();
 const requests = [];
 try {
@@ -147,14 +186,92 @@ try {
     requests.every(({ url, status }) => new URL(url).origin === origin && status === 200),
     'Unexpected resource request',
   );
+  await context.close();
+
+  const appContext = await browser.newContext({
+    offline: true,
+    serviceWorkers: 'block',
+    viewport: { width: 412, height: 915 },
+  });
+  const appRequests = [];
+  await appContext.addInitScript((store) => {
+    window.__localCSP = [];
+    document.addEventListener('securitypolicyviolation', (event) =>
+      window.__localCSP.push(event.violatedDirective),
+    );
+    if (store) {
+      localStorage.setItem('codesip:cloud-active', 'true');
+      localStorage.setItem('codesip:server-url', 'https://fixture.invalid');
+    }
+  }, store);
+  await appContext.route('**/*', async (route) => {
+    const { status, headers, body, contentType } = respond(
+      route.request().url(),
+      route.request().method(),
+    );
+    appRequests.push({ url: route.request().url(), status });
+    await route.fulfill({ status, headers, contentType, body });
+  });
+  const appPage = await appContext.newPage();
+  await appPage.goto(origin + '/index.html');
+  assert.equal(await appPage.evaluate(() => navigator.onLine), false);
+  await expect(appPage.getByRole('heading', { name: '代码项目', exact: true })).toBeVisible({ timeout: 12000 });
+  const onlineButtons = appPage.getByRole('button', { name: /阅读助手|连接同步服务器|局域网同步|云端同步|账号与退出/ });
+  if (store) await expect(onlineButtons).toHaveCount(0);
+  else await expect(appPage.getByRole('button', { name: '打开阅读助手' })).toBeVisible();
+  await appPage.getByRole('button', { name: '学习笔记', exact: true }).click();
+  await expect(appPage.getByRole('heading', { name: '学习笔记', exact: true })).toBeVisible();
+  if (store) await expect(onlineButtons).toHaveCount(0);
+  else await expect(appPage.getByRole('button', { name: '局域网同步' })).toBeVisible();
+  await expect.poll(() => appPage.locator('.mobile-nav').evaluate((nav) => {
+    const active = nav.querySelector('button.active');
+    const highlight = getComputedStyle(nav, '::after');
+    return active && Math.abs(parseFloat(highlight.left) - active.offsetLeft) < 1 &&
+      Math.abs(parseFloat(highlight.width) - active.offsetWidth) < 1;
+  })).toBe(true);
+  await mkdir('.local/edition-check', { recursive: true });
+  await appPage.screenshot({ path: `.local/edition-check/${edition}-notes.png` });
+  await appPage.getByRole('button', { name: '代码项目', exact: true }).click();
+  const projectZip = zipSync({ 'README.md': strToU8('# HAP 本机项目\n\n完整阅读器已打包。\n\n[外链](https://fixture.invalid/)') });
+  await appPage.getByRole('button', { name: '导入项目', exact: true }).click();
+  const localImport = appPage.getByRole('dialog', { name: '导入本机代码项目', exact: true });
+  await localImport.getByLabel('选择 ZIP 文件或文档').setInputFiles({
+    name: 'hap-local.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.from(projectZip),
+  });
+  await expect(localImport.getByText('已验证 1 个文件')).toBeVisible();
+  await localImport.getByRole('button', { name: '导入并开始阅读', exact: true }).click();
+  await expect(appPage.getByRole('heading', { name: 'HAP 本机项目', exact: true })).toBeVisible();
+  if (store) {
+    await expect(onlineButtons).toHaveCount(0);
+    await expect(appPage.getByRole('link', { name: '外链' })).toHaveCount(0);
+    await appPage.getByRole('button', { name: '添加笔记批注' }).click();
+    await expect(onlineButtons).toHaveCount(0);
+    await appPage.getByRole('textbox', { name: '批注内容' }).fill('本机批注');
+    await appPage.getByRole('button', { name: '保存批注', exact: true }).click();
+    await appPage.locator('.annotation-pill').click();
+    await expect(onlineButtons).toHaveCount(0);
+    await appPage.screenshot({ path: '.local/edition-check/store-reader.png', animations: 'disabled' });
+  }
+  assert.deepEqual(await appPage.evaluate(() => window.__localCSP), []);
+  assert.ok(appRequests.length > 0 && appRequests.every(({ url, status }) => new URL(url).origin === origin && status === 200));
+  assert.equal(appRequests.some(({ url }) => /\/api\//.test(url)), false);
+  await appContext.close();
   console.log(
     JSON.stringify(
       {
         version: app.versionName,
+        edition,
+        permissions,
+        onlineEntryPoints: store ? 'absent' : 'present',
         versionCode: app.versionCode,
         sha256: createHash('sha256').update(archive).digest('hex'),
-        packagedFiles: packaged.length,
+        sharedAssets: true,
+        packagedAppFiles: packagedApp.length,
         offlineRequests: requests.length,
+        offlineAppRequests: appRequests.length,
+        completeReaderImport: 'passed',
         coldMarkdown: 'passed',
         coldMathFonts: 'passed',
         cspViolations: 0,
