@@ -1,5 +1,12 @@
 import Modal from './Modal';
+import type { AppLang } from './i18n';
 import type { ReaderTheme } from './readerState';
+import WallpaperPicker from './WallpaperPicker';
+import type {
+  StoredCustomWallpaper,
+  WallpaperPreset,
+  WallpaperSettings,
+} from './wallpaperTheme';
 
 const themes = [
   { id: 'paper-light', dot: 'paper', name: '素笺暖白', detail: '棉纸柔和底，日光讲义质感' },
@@ -10,10 +17,28 @@ const themes = [
 export default function ReadingThemeMenu({
   theme,
   select,
+  lang = 'zh',
+  wallpaper,
+  customPhoto,
+  onSelectPreset,
+  onSelectNone,
+  onSelectCustom,
+  onUploadCustom,
+  onRemoveCustom,
+  onUpdateSettings,
   close,
 }: {
   theme: ReaderTheme;
   select: (value: ReaderTheme) => void;
+  lang?: AppLang;
+  wallpaper: WallpaperSettings;
+  customPhoto: StoredCustomWallpaper | null;
+  onSelectPreset: (preset: WallpaperPreset) => void;
+  onSelectNone: () => void;
+  onSelectCustom: () => void;
+  onUploadCustom: (photo: StoredCustomWallpaper) => Promise<void> | void;
+  onRemoveCustom: () => Promise<void> | void;
+  onUpdateSettings: (patch: Partial<WallpaperSettings>) => void;
   close: () => void;
 }) {
   return (
@@ -38,6 +63,18 @@ export default function ReadingThemeMenu({
           </button>
         ))}
       </div>
+      <WallpaperPicker
+        compact
+        lang={lang}
+        wallpaper={wallpaper}
+        customPhoto={customPhoto}
+        onSelectPreset={onSelectPreset}
+        onSelectNone={onSelectNone}
+        onSelectCustom={onSelectCustom}
+        onUploadCustom={onUploadCustom}
+        onRemoveCustom={onRemoveCustom}
+        onUpdateSettings={onUpdateSettings}
+      />
     </Modal>
   );
 }

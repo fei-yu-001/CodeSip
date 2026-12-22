@@ -31,6 +31,12 @@ export const wallpapers: WallpaperPreset[] = [
     thumb: '/presets/sunset-woods-thumb.webp',
   },
   {
+    id: 'bamboo-rain',
+    label: '竹影茶窗',
+    url: '/presets/bamboo-rain.webp',
+    thumb: '/presets/bamboo-rain-thumb.webp',
+  },
+  {
     id: 'snow-moss',
     label: '暮雪青苔',
     url: '/presets/snow-moss.webp',
@@ -41,6 +47,12 @@ export const wallpapers: WallpaperPreset[] = [
     label: '冰川微澜',
     url: '/presets/glacier-ripple.webp',
     thumb: '/presets/glacier-ripple-thumb.webp',
+  },
+  {
+    id: 'starry-pine',
+    label: '星夜松涛',
+    url: '/presets/starry-pine.webp',
+    thumb: '/presets/starry-pine-thumb.webp',
   },
 ];
 

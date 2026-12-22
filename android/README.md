@@ -42,7 +42,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-android.ps1 -M
 
 ## 验证状态与已知边界
 
-- `versionCode 3`（`0.1.0`）已包含：自适应图标（API 26+）、`adjustResize` 软键盘避让、`UiBridge` 三主题状态栏/导航栏同步、系统分享导出（`ShareProvider` + `<queries>`）、外部只读预览（`LocalReaderActivity` + 返回清理）、主文档加载失败原生重试页、多选文件解析、`AbortSignal` polyfill 与游离 `blob:` 下载拦截。
+- `versionCode 4`（`0.1.0`）已包含：自适应图标（API 26+）、`adjustResize` 软键盘避让、`UiBridge` 三主题状态栏/导航栏同步、6 套内置意境壁纸与本地自定义照片壁纸主题、系统分享导出（`ShareProvider` + `<queries>`）、外部只读预览（`LocalReaderActivity` + 返回清理）、主文档加载失败原生重试页、多选文件解析、`AbortSignal` polyfill 与游离 `blob:` 下载拦截。
 - 华为鸿蒙手机（卓易通兼容层）已实测通过：正式签名包安装与同指纹覆盖升级、首屏、ZIP 导入、代码阅读、批注与持久化、三主题系统栏同步、软键盘避让、返回键、系统分享导出及外部只读预览。
 - 仍待在纯原生 Android 设备（非卓易通）补测：首次安装与文件选择器、局域网同步（`LanBridge`）、模型 API 真实请求（`QiqiBridge`）、断网冷启动。
 - 明文 HTTP 只由原生桥按白名单放行（模型本机地址、已配对局域网地址）；WebView 页面网络仍受 CSP 约束在 HTTPS 与本机回环。升级 `targetSdk` 至 35 时需同步处理 Edge-to-Edge `WindowInsets` 避让。

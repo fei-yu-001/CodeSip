@@ -8,10 +8,10 @@ CodeSip 采用「本地优先阅读器内核 + 平台原生薄壳 + 可选 BYOS 
 
 | 模块 | 目录 | 技术栈 | 职责与当前成熟度 |
 | --- | --- | --- | --- |
-| 通用阅读器内核 | `web/` | React 19 + Vite 8 + CodeMirror 6 + Markdown Worker + KaTeX | 核心产品本体：ZIP/文档本地导入、目录树、代码折叠高亮、Markdown 双链/公式/Callout、行内批注、我的编辑版、离线缓存、局域网同步、阅读助手。已通过全量单测与 Playwright E2E。 |
+| 通用阅读器内核 | `web/` | React 19 + Vite 8 + CodeMirror 6 + Markdown Worker + KaTeX | 核心产品本体：ZIP/文档本地导入、目录树、代码折叠高亮、Markdown 双链/公式/Callout、行内批注、我的编辑版、离线缓存、局域网同步、阅读助手，以及 6 套精选意境壁纸主题与本地自定义照片壁纸（IndexedDB 持久化 + 柔焦/浓度/作用范围调节）。已通过全量单测与 Playwright E2E。 |
 | Rust 自托管后端 | `server-rust/` | Rust + SQLite（WAL） | 单二进制 API 服务端：账号会话、库管理、批注/编辑版同步、Obsidian 增量同步、`/api/v1/system/capabilities` 双模式能力接口。Clippy 零告警，Rust 单测 12/12。 |
-| 鸿蒙原生壳 | `harmony/` | HarmonyOS Stage / ArkTS / ArkWeb（API 12–26） | `io.github.feiyu001.codesip`，当前 `0.1.9 / 10009`。支持 `oss`（完整版）与 `store`（零联网权限纯单机版）双变体；完整实现 `FileBridge` / `StorageBridge` / `UiBridge` / `LanSyncBridge` / `QiqiBridge`。 |
-| 安卓原生壳 | `android/` | 纯 Java + Android System WebView（无 AndroidX，minSdk 24 / targetSdk 34 / compileSdk 35） | `io.github.feiyu001.codesip.android`，当前 `0.1.0 / versionCode 3`。完整实现 `AssetServer` / `FileBridge` / `StorageBridge` / `UiBridge` / `LanBridge` / `QiqiBridge` / `ShareProvider` + `native-bridge.js`。 |
+| 鸿蒙原生壳 | `harmony/` | HarmonyOS Stage / ArkTS / ArkWeb（API 12–26） | `io.github.feiyu001.codesip`，当前 `0.1.10 / 10010`。支持 `oss`（完整版）与 `store`（零联网权限纯单机版）双变体；完整实现 `FileBridge` / `StorageBridge` / `UiBridge` / `LanSyncBridge` / `QiqiBridge`。 |
+| 安卓原生壳 | `android/` | 纯 Java + Android System WebView（无 AndroidX，minSdk 24 / targetSdk 34 / compileSdk 35） | `io.github.feiyu001.codesip.android`，当前 `0.1.0 / versionCode 4`。完整实现 `AssetServer` / `FileBridge` / `StorageBridge` / `UiBridge` / `LanBridge` / `QiqiBridge` / `ShareProvider` + `native-bridge.js`。 |
 | iOS 原生壳 | `ios/` | Swift + WKWebView + 回环资源服务（iOS 17+） | XcodeGen 工程，已通过 GitHub Actions `macos-15` 无签名编译；尚未完成真机/模拟器首启与签名验收。 |
 | Windows 桌面壳 | `desktop/` | WebView2 独立窗口 | 支持桌面快捷方式、原生保存框与登录保持。 |
 | Obsidian 插件 | `plugin/` | TypeScript + esbuild | 增量同步电脑笔记库到自建 CodeSip 服务。 |

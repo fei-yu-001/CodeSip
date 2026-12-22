@@ -287,6 +287,56 @@ test('themes stay synchronized across notes, home and reload', async ({ page }, 
   await page.screenshot({ path: `.local/screenshots/${info.project.name}-reader-fixed-theme.png` });
 });
 
+test('wallpaper presets and custom uploaded photo persist across reload', async ({ page }) => {
+  await page.goto('/#code');
+  await page.locator('.topbar').getByRole('button', { name: '系统设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '系统设置', exact: true });
+  await settings.getByRole('button', { name: /外观主题/ }).click();
+
+  await settings.getByRole('button', { name: '星夜松涛', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'active');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'warm-slate');
+  expect(
+    await page.evaluate(() =>
+      document.documentElement.style.getPropertyValue('--app-wallpaper-url'),
+    ),
+  ).toContain('/art/wp-starry-pine.webp');
+
+  await settings.locator('input[type="file"]').setInputFiles({
+    name: 'my-sea-sunset.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC',
+      'base64',
+    ),
+  });
+  await expect(settings.getByRole('button', { name: 'my-sea-sunset', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(
+    await page.evaluate(() =>
+      document.documentElement.style.getPropertyValue('--app-wallpaper-url'),
+    ),
+  ).toContain('data:image/');
+
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-wallpaper', 'active');
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        document.documentElement.style.getPropertyValue('--app-wallpaper-url'),
+      ),
+    )
+    .toContain('data:image/');
+
+  await page.locator('.topbar').getByRole('button', { name: '系统设置', exact: true }).click();
+  const reopened = page.getByRole('dialog', { name: '系统设置', exact: true });
+  await reopened.getByRole('button', { name: /外观主题/ }).click();
+  await reopened.getByRole('button', { name: '移除自定义照片', exact: true }).click();
+  await expect(page.locator('html')).not.toHaveAttribute('data-wallpaper', 'active');
+});
+
 test('reading resumes, real headings navigate and explicit searches override saved progress', async ({
   page,
 }) => {

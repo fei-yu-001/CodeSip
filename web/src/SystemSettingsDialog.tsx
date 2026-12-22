@@ -13,6 +13,12 @@ import {
 import Modal from './Modal';
 import { UI_COPY, type AppLang } from './i18n';
 import type { ReaderTheme } from './readerState';
+import WallpaperPicker, { wallpaperSummary } from './WallpaperPicker';
+import type {
+  StoredCustomWallpaper,
+  WallpaperPreset,
+  WallpaperSettings,
+} from './wallpaperTheme';
 import './settings.css';
 
 const THEME_SWATCHES: Array<{ value: ReaderTheme; swatchClass: string }> = [
@@ -25,6 +31,14 @@ export default function SystemSettingsDialog({
   close,
   theme,
   setTheme,
+  wallpaper,
+  customPhoto,
+  onSelectPreset,
+  onSelectNone,
+  onSelectCustom,
+  onUploadCustom,
+  onRemoveCustom,
+  onUpdateWallpaper,
   lang,
   setLang,
   notesCount,
@@ -35,6 +49,14 @@ export default function SystemSettingsDialog({
   close: () => void;
   theme: ReaderTheme;
   setTheme: (theme: ReaderTheme) => void;
+  wallpaper: WallpaperSettings;
+  customPhoto: StoredCustomWallpaper | null;
+  onSelectPreset: (preset: WallpaperPreset) => void;
+  onSelectNone: () => void;
+  onSelectCustom: () => void;
+  onUploadCustom: (photo: StoredCustomWallpaper) => Promise<void> | void;
+  onRemoveCustom: () => Promise<void> | void;
+  onUpdateWallpaper: (patch: Partial<WallpaperSettings>) => void;
   lang: AppLang;
   setLang: (lang: AppLang) => void;
   notesCount: number;
@@ -47,6 +69,7 @@ export default function SystemSettingsDialog({
   const t = UI_COPY[lang];
   const currentSwatch =
     THEME_SWATCHES.find((item) => item.value === theme)?.swatchClass || 'swatch-paper';
+  const themeSummary = wallpaperSummary(wallpaper, customPhoto, t.themes[theme], lang);
 
   return (
     <Modal title={t.settingsTitle} ariaLabel="系统设置" close={close} scrimClassName="settings-scrim">
@@ -66,7 +89,7 @@ export default function SystemSettingsDialog({
               </span>
               <span className="settings-row-right">
                 <span className={`settings-swatch ${currentSwatch}`} aria-hidden="true" />
-                <span>{t.themes[theme]}</span>
+                <span>{themeSummary}</span>
                 <ChevronDown
                   size={15}
                   className={showThemes ? 'settings-chevron open' : 'settings-chevron'}
@@ -90,6 +113,17 @@ export default function SystemSettingsDialog({
                     </button>
                   ))}
                 </div>
+                <WallpaperPicker
+                  lang={lang}
+                  wallpaper={wallpaper}
+                  customPhoto={customPhoto}
+                  onSelectPreset={onSelectPreset}
+                  onSelectNone={onSelectNone}
+                  onSelectCustom={onSelectCustom}
+                  onUploadCustom={onUploadCustom}
+                  onRemoveCustom={onRemoveCustom}
+                  onUpdateSettings={onUpdateWallpaper}
+                />
               </div>
             )}
 

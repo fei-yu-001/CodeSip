@@ -1,0 +1,513 @@
+/* ==========================================================================
+   Wallpaper Backdrop & Frosted Paper Surfaces (when a wallpaper is active)
+   ========================================================================== */
+
+.app-wallpaper-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+html[data-wallpaper='active'] .app-wallpaper-backdrop {
+  opacity: 1;
+}
+
+.app-wallpaper-image {
+  position: absolute;
+  inset: -32px;
+  background-image: var(--app-wallpaper-url);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(var(--app-wallpaper-blur, 6px)) saturate(1.06);
+  transform: translateZ(0);
+  transition:
+    filter 220ms ease,
+    background-image 280ms ease;
+}
+
+.app-wallpaper-veil {
+  position: absolute;
+  inset: 0;
+  /* Light warm-paper atmosphere veil: higher strength shows more of the photo */
+  background: linear-gradient(
+    180deg,
+    rgba(248, 246, 240, calc(0.7 - (var(--app-wallpaper-strength, 0.78) - 0.25) * 0.64)) 0%,
+    rgba(248, 246, 240, calc(0.56 - (var(--app-wallpaper-strength, 0.78) - 0.25) * 0.56)) 52%,
+    rgba(248, 246, 240, calc(0.68 - (var(--app-wallpaper-strength, 0.78) - 0.25) * 0.54)) 100%
+  );
+  transition: background 240ms ease;
+}
+
+html[data-theme='sepia-parchment'] .app-wallpaper-veil {
+  background: linear-gradient(
+    180deg,
+    rgba(239, 230, 213, calc(0.72 - (var(--app-wallpaper-strength, 0.78) - 0.25) * 0.62)) 0%,
+    rgba(239, 230, 213, calc(0.58 - (var(--app-wallpaper-strength, 0.78) - 0.25) * 0.54)) 52%,
+    rgba(239, 230, 213, calc(0.7 - (var(--app-wallpaper-strength, 0.78) - 0.25) * 0.52)) 100%
+  );
+}
+
+html[data-theme='warm-slate'] .app-wallpaper-veil {
+  background: linear-gradient(
+    180deg,
+    rgba(14, 17, 23, calc(0.7 - (var(--app-wallpaper-strength, 0.78) - 0.25) * 0.62)) 0%,
+    rgba(14, 17, 23, calc(0.52 - (var(--app-wallpaper-strength, 0.78) - 0.25) * 0.54)) 52%,
+    rgba(14, 17, 23, calc(0.66 - (var(--app-wallpaper-strength, 0.78) - 0.25) * 0.52)) 100%
+  );
+}
+
+html[data-wallpaper='active'] .app {
+  position: relative;
+  background: transparent;
+}
+
+html[data-wallpaper='active'] .app > .sidebar,
+html[data-wallpaper='active'] .app > .main,
+html[data-wallpaper='active'] .app > .mobile-nav {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-wallpaper='active'] .main {
+  background: transparent;
+}
+
+/* Frosted paper surfaces on home and navigation */
+html[data-wallpaper='active'] .topbar {
+  background: rgba(252, 250, 245, 0.72);
+  backdrop-filter: blur(20px) saturate(1.28);
+  -webkit-backdrop-filter: blur(20px) saturate(1.28);
+  border-bottom-color: rgba(36, 35, 33, 0.08);
+}
+
+html[data-wallpaper='active'][data-theme='sepia-parchment'] .topbar {
+  background: rgba(242, 234, 218, 0.74);
+  border-bottom-color: rgba(48, 39, 28, 0.1);
+}
+
+html[data-wallpaper='active'][data-theme='warm-slate'] .topbar {
+  background: rgba(20, 22, 27, 0.72);
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+html[data-wallpaper='active'] .sidebar {
+  background: rgba(250, 248, 243, 0.76);
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  border-right-color: rgba(36, 35, 33, 0.09);
+}
+
+html[data-wallpaper='active'][data-theme='sepia-parchment'] .sidebar {
+  background: rgba(240, 232, 215, 0.78);
+  border-right-color: rgba(48, 39, 28, 0.11);
+}
+
+html[data-wallpaper='active'][data-theme='warm-slate'] .sidebar {
+  background: rgba(20, 22, 27, 0.74);
+  border-right-color: rgba(255, 255, 255, 0.1);
+}
+
+html[data-wallpaper='active'] .dashboard .welcome {
+  border-bottom-color: rgba(36, 35, 33, 0.12);
+}
+
+html[data-wallpaper='active'][data-theme='warm-slate'] .dashboard .welcome {
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+html[data-wallpaper='active'] .dashboard .welcome h1,
+html[data-wallpaper='active'] .dashboard .welcome-count {
+  text-shadow: 0 1px 10px rgba(255, 253, 248, 0.45);
+}
+
+html[data-wallpaper='active'][data-theme='warm-slate'] .dashboard .welcome h1,
+html[data-wallpaper='active'][data-theme='warm-slate'] .dashboard .welcome-count {
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.55);
+}
+
+html[data-wallpaper='active'] .library-card,
+html[data-wallpaper='active'] .add-card,
+html[data-wallpaper='active'] .empty-library,
+html[data-wallpaper='active'] .search-input {
+  background: rgba(255, 254, 250, 0.78);
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  border-color: rgba(255, 255, 255, 0.62);
+  box-shadow:
+    0 6px 22px rgba(24, 28, 34, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+html[data-wallpaper='active'] .add-card {
+  border-style: dashed;
+  border-color: rgba(36, 35, 33, 0.24);
+  background: rgba(255, 254, 250, 0.66);
+}
+
+html[data-wallpaper='active'][data-theme='sepia-parchment'] .library-card,
+html[data-wallpaper='active'][data-theme='sepia-parchment'] .add-card,
+html[data-wallpaper='active'][data-theme='sepia-parchment'] .empty-library,
+html[data-wallpaper='active'][data-theme='sepia-parchment'] .search-input {
+  background: rgba(245, 238, 224, 0.8);
+  border-color: rgba(255, 250, 240, 0.55);
+  box-shadow:
+    0 6px 22px rgba(48, 36, 20, 0.09),
+    inset 0 1px 0 rgba(255, 250, 240, 0.5);
+}
+
+html[data-wallpaper='active'][data-theme='warm-slate'] .library-card,
+html[data-wallpaper='active'][data-theme='warm-slate'] .add-card,
+html[data-wallpaper='active'][data-theme='warm-slate'] .empty-library,
+html[data-wallpaper='active'][data-theme='warm-slate'] .search-input {
+  background: rgba(24, 26, 32, 0.74);
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow:
+    0 8px 26px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-wallpaper='active'] .mobile-nav {
+  background: rgba(255, 254, 250, 0.8);
+  backdrop-filter: blur(22px) saturate(1.35);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  border-color: rgba(255, 255, 255, 0.7);
+  box-shadow:
+    0 10px 28px rgba(24, 28, 34, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+html[data-wallpaper='active'][data-theme='sepia-parchment'] .mobile-nav {
+  background: rgba(245, 238, 224, 0.84);
+  border-color: rgba(255, 248, 236, 0.6);
+}
+
+html[data-wallpaper='active'][data-theme='warm-slate'] .mobile-nav {
+  background: rgba(22, 24, 30, 0.78);
+  border-color: rgba(255, 255, 255, 0.15);
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+/* Reading mode: keep code and Markdown effortlessly legible over subtle wallpaper */
+html[data-wallpaper='active'] .reading .main {
+  background: transparent;
+}
+
+html[data-wallpaper='active'] .reader-panel,
+html[data-wallpaper='active'] .markdown {
+  background: rgba(255, 254, 250, 0.88);
+  backdrop-filter: blur(18px) saturate(1.15);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+}
+
+html[data-wallpaper='active'][data-theme='sepia-parchment'] .reader-panel,
+html[data-wallpaper='active'][data-theme='sepia-parchment'] .markdown {
+  background: rgba(243, 235, 219, 0.9);
+}
+
+html[data-wallpaper='active'][data-theme='warm-slate'] .reader-panel,
+html[data-wallpaper='active'][data-theme='warm-slate'] .markdown {
+  background: rgba(20, 21, 25, 0.88);
+}
+
+html[data-wallpaper='active'] .document-toolbar,
+html[data-wallpaper='active'] .mobile-reader-toolbar,
+html[data-wallpaper='active'] .file-panel {
+  background: rgba(250, 248, 243, 0.84);
+  backdrop-filter: blur(20px) saturate(1.22);
+  -webkit-backdrop-filter: blur(20px) saturate(1.22);
+}
+
+html[data-wallpaper='active'][data-theme='sepia-parchment'] .document-toolbar,
+html[data-wallpaper='active'][data-theme='sepia-parchment'] .mobile-reader-toolbar,
+html[data-wallpaper='active'][data-theme='sepia-parchment'] .file-panel {
+  background: rgba(241, 232, 216, 0.86);
+}
+
+html[data-wallpaper='active'][data-theme='warm-slate'] .document-toolbar,
+html[data-wallpaper='active'][data-theme='warm-slate'] .mobile-reader-toolbar,
+html[data-wallpaper='active'][data-theme='warm-slate'] .file-panel {
+  background: rgba(20, 22, 27, 0.84);
+}
+
+/* ==========================================================================
+   Wallpaper Picker Gallery & Controls
+   ========================================================================== */
+
+.wp-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+
+.wp-picker-compact {
+  margin-top: 14px;
+}
+
+.wp-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wp-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.wp-section-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.wp-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 460px) {
+  .wp-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .wp-tile-upload,
+  .wp-tile-custom {
+    grid-column: span 2;
+  }
+
+  .wp-tile-upload .wp-thumb,
+  .wp-tile-custom .wp-thumb {
+    aspect-ratio: 8 / 3;
+  }
+}
+
+.wp-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  border-radius: 11px;
+  overflow: hidden;
+  border: 1.5px solid color-mix(in srgb, var(--text-primary) 11%, transparent);
+  background: var(--bg-surface-muted);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition:
+    transform 140ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.wp-tile:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--text-primary) 28%, transparent);
+}
+
+.wp-tile.active {
+  border-color: var(--accent-glacier, #3d7ea6);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-glacier, #3d7ea6) 24%, transparent);
+}
+
+.wp-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.wp-thumb-none {
+  background: linear-gradient(135deg, var(--bg-surface) 0%, var(--bg-surface-muted) 100%);
+  color: var(--text-secondary);
+}
+
+.wp-thumb-upload {
+  background: color-mix(in srgb, var(--accent-glacier, #3d7ea6) 9%, var(--bg-surface));
+  color: var(--accent-glacier, #3d7ea6);
+}
+
+.wp-tile-upload {
+  border-style: dashed;
+}
+
+.wp-tile-label {
+  display: block;
+  padding: 5px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.wp-check {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-glacier, #3d7ea6);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.wp-photo-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wp-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px dashed color-mix(in srgb, var(--text-primary) 20%, transparent);
+  background: var(--bg-surface-muted);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
+}
+
+.wp-action-btn:hover {
+  border-color: var(--accent-glacier, #3d7ea6);
+  background: color-mix(in srgb, var(--accent-glacier, #3d7ea6) 8%, var(--bg-surface));
+}
+
+.wp-action-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.wp-action-danger {
+  flex: 0 0 auto;
+  border-style: solid;
+  color: var(--text-secondary);
+}
+
+.wp-action-danger:hover {
+  border-color: #c84b4b;
+  color: #c84b4b;
+  background: rgba(200, 75, 75, 0.08);
+}
+
+.wp-error {
+  margin: 0;
+  font-size: 12px;
+  color: #c84b4b;
+}
+
+.wp-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--bg-surface-muted);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+
+.wp-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.wp-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.wp-slider-head strong {
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.wp-slider-row input[type='range'] {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  appearance: none;
+  -webkit-appearance: none;
+  background: linear-gradient(
+    90deg,
+    var(--accent-glacier, #3d7ea6) 0%,
+    var(--accent-glacier, #3d7ea6) var(--wp-pct, 50%),
+    color-mix(in srgb, var(--text-primary) 14%, transparent) var(--wp-pct, 50%),
+    color-mix(in srgb, var(--text-primary) 14%, transparent) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.wp-slider-row input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--accent-glacier, #3d7ea6);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+}
+
+.wp-scope-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding-top: 2px;
+}
+
+/* Reduced transparency accessibility fallback */
+@media (prefers-reduced-transparency: reduce) {
+  html[data-wallpaper='active'] .library-card,
+  html[data-wallpaper='active'] .add-card,
+  html[data-wallpaper='active'] .topbar,
+  html[data-wallpaper='active'] .sidebar,
+  html[data-wallpaper='active'] .mobile-nav,
+  html[data-wallpaper='active'] .reader-panel,
+  html[data-wallpaper='active'] .markdown {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--bg-surface);
+  }
+}

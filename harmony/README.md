@@ -18,9 +18,9 @@
 
 系统文件选择与分享继续通过受限 FileBridge。用户可在本机空间直接导入 ZIP、Markdown/TXT 和源码，不会上传服务端；从工具栏账户入口显式连接服务器后，云资料才会通过配置的 BYOS 源请求。Obsidian 插件连接信息携带同步源地址和笔记库令牌。
 
-## 原生体验与双变体构建（0.1.9）
+## 原生体验与双变体构建（0.1.10）
 
-- `UiBridge`（`entry/src/main/ets/ui/UiBridge.ets`）：随阅读器主题（纸白 `#F8F6F0` / 羊皮纸 `#EFE6D5` / 深色 `#141518`）实时同步窗口背景、安全区底色与顶部状态栏/底部导航栏图标配色；启动背景色对齐 `#F8F6F0`。
+- `UiBridge`（`entry/src/main/ets/ui/UiBridge.ets`）：随阅读器主题（纸白 `#F8F6F0` / 羊皮纸 `#EFE6D5` / 深色 `#141518`）实时同步窗口背景、安全区底色与顶部状态栏/底部导航栏图标配色；启动背景色对齐 `#F8F6F0`；内置 6 套精选意境壁纸（离线可用）与本地自定义照片壁纸。
 - 系统分享与原生保存（`FileBridge` / `FileInbox`）：支持 ShareKit 系统分享导出与 `DocumentViewPicker` 原生保存框（用于 Markdown 编辑版备份与助手配置导出），并容忍重复分享时的共享缓存目录已存在错误。
 - `store` 纯单机版与 `oss` 完整版：`scripts/build-harmony.ps1` 优先读取 `DEVECO_STUDIO_HOME` 环境变量，支持 `-Edition store`（零联网权限、裁除在线入口与小组件沙箱页）与 `-Edition oss` 构建，并支持 `-PackageType hap` 或上架用的 `-PackageType app`。
 

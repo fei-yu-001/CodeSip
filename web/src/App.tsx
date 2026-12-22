@@ -96,6 +96,18 @@ import QiqiHost from './QiqiHost';
 import { openQiqi } from './qiqiChat';
 import ReadingThemeMenu from './ReadingThemeMenu';
 import SystemSettingsDialog from './SystemSettingsDialog';
+import {
+  applyWallpaperToDocument,
+  clearCustomWallpaper,
+  loadCustomWallpaper,
+  readWallpaperSettings,
+  saveCustomWallpaper,
+  writeWallpaperSettings,
+  type StoredCustomWallpaper,
+  type WallpaperPreset,
+  type WallpaperSettings,
+} from './wallpaperTheme';
+import './wallpaper.css';
 import { applyLang, readLang, UI_COPY, type AppLang } from './i18n';
 import { retainLocalArchives, type LibraryListing } from './data/libraryCatalog';
 import './library-archives.css';
@@ -202,6 +214,49 @@ export default function App() {
   const [notesOnly, setNotesOnly] = useState(true);
   const [locateFile, setLocateFile] = useState(0);
   const [wrap, setWrap] = useState(localStorage.getItem('codesip:wrap') !== 'false');
+  const [wallpaper, setWallpaper] = useState<WallpaperSettings>(readWallpaperSettings);
+  const [customWallpaper, setCustomWallpaper] = useState<StoredCustomWallpaper | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void loadCustomWallpaper().then((photo) => {
+      if (alive) setCustomWallpaper(photo);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    writeWallpaperSettings(wallpaper);
+    applyWallpaperToDocument(wallpaper, customWallpaper, !!route.id);
+  }, [wallpaper, customWallpaper, route.id]);
+  const selectWallpaperPreset = useCallback((preset: WallpaperPreset) => {
+    setTheme(preset.recommendedTheme);
+    setWallpaper((prev) => ({ ...prev, id: preset.id }));
+  }, []);
+  const selectWallpaperNone = useCallback(() => {
+    setWallpaper((prev) => ({ ...prev, id: 'none' }));
+  }, []);
+  const selectWallpaperCustom = useCallback(() => {
+    setWallpaper((prev) => ({ ...prev, id: 'custom' }));
+  }, []);
+  const uploadCustomWallpaper = useCallback(
+    async (photo: StoredCustomWallpaper) => {
+      const persisted = await saveCustomWallpaper(photo);
+      setCustomWallpaper(photo);
+      setWallpaper((prev) => ({ ...prev, id: 'custom', customLabel: photo.label }));
+      notify(persisted ? '自定义壁纸已保存到本机' : '壁纸已应用（本机存储受限，刷新后可能需重选）');
+    },
+    [notify],
+  );
+  const removeCustomWallpaper = useCallback(async () => {
+    await clearCustomWallpaper();
+    setCustomWallpaper(null);
+    setWallpaper((prev) => (prev.id === 'custom' ? { ...prev, id: 'none', customLabel: undefined } : { ...prev, customLabel: undefined }));
+    notify('已移除自定义壁纸');
+  }, [notify]);
+  const updateWallpaperSettings = useCallback((patch: Partial<WallpaperSettings>) => {
+    setWallpaper((prev) => ({ ...prev, ...patch }));
+  }, []);
   const [offlineSaved, setOfflineSaved] = useState(false);
   const [qiqiHomeOpen, setQiqiHomeOpen] = useState(false);
   useEffect(() => {
@@ -918,6 +973,10 @@ export default function App() {
     <div
       className={`app ${route.id ? 'reading' : ''} ${focused && route.id ? 'reading-focused' : ''}`}
     >
+      <div className="app-wallpaper-backdrop" aria-hidden="true">
+        <div className="app-wallpaper-image" />
+        <div className="app-wallpaper-veil" />
+      </div>
       <aside className="sidebar">
         <Brand />
         <div className="workspace-label">资料库</div>
@@ -1773,6 +1832,15 @@ export default function App() {
           <ReadingThemeMenu
             theme={theme}
             select={setTheme}
+            lang={lang}
+            wallpaper={wallpaper}
+            customPhoto={customWallpaper}
+            onSelectPreset={selectWallpaperPreset}
+            onSelectNone={selectWallpaperNone}
+            onSelectCustom={selectWallpaperCustom}
+            onUploadCustom={uploadCustomWallpaper}
+            onRemoveCustom={removeCustomWallpaper}
+            onUpdateSettings={updateWallpaperSettings}
             close={() => setThemeMenuOpen(false)}
           />,
           document.body,
@@ -2027,6 +2095,14 @@ export default function App() {
           close={() => setModal(null)}
           theme={theme}
           setTheme={setTheme}
+          wallpaper={wallpaper}
+          customPhoto={customWallpaper}
+          onSelectPreset={selectWallpaperPreset}
+          onSelectNone={selectWallpaperNone}
+          onSelectCustom={selectWallpaperCustom}
+          onUploadCustom={uploadCustomWallpaper}
+          onRemoveCustom={removeCustomWallpaper}
+          onUpdateWallpaper={updateWallpaperSettings}
           lang={lang}
           setLang={setLang}
           notesCount={
