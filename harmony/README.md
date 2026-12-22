@@ -18,4 +18,10 @@
 
 系统文件选择与分享继续通过受限 FileBridge。用户可在本机空间直接导入 ZIP、Markdown/TXT 和源码，不会上传服务端；从工具栏账户入口显式连接服务器后，云资料才会通过配置的 BYOS 源请求。Obsidian 插件连接信息携带同步源地址和笔记库令牌。
 
-构建并验证的候选 HAP 可以运行 `node scripts/verify-harmony-local.mjs <候选签名HAP>`，脚本将检查完整阅读器主入口、本机 ZIP 导入和原文件查看在断网模拟环境中的表现。该验证使用 Chromium 资源拦截，仍不能替代 ArkWeb 真机断网安装、冷启动、持久化和系统文件导入验收。
+## 原生体验与双变体构建（0.1.9）
+
+- `UiBridge`（`entry/src/main/ets/ui/UiBridge.ets`）：随阅读器主题（纸白 `#F8F6F0` / 羊皮纸 `#EFE6D5` / 深色 `#141518`）实时同步窗口背景、安全区底色与顶部状态栏/底部导航栏图标配色；启动背景色对齐 `#F8F6F0`。
+- 系统分享与原生保存（`FileBridge` / `FileInbox`）：支持 ShareKit 系统分享导出与 `DocumentViewPicker` 原生保存框（用于 Markdown 编辑版备份与助手配置导出），并容忍重复分享时的共享缓存目录已存在错误。
+- `store` 纯单机版与 `oss` 完整版：`scripts/build-harmony.ps1` 优先读取 `DEVECO_STUDIO_HOME` 环境变量，支持 `-Edition store`（零联网权限、裁除在线入口与小组件沙箱页）与 `-Edition oss` 构建，并支持 `-PackageType hap` 或上架用的 `-PackageType app`。
+
+构建并验证的候选 HAP 可以运行 `node scripts/verify-harmony-local.mjs <候选HAP> [oss|store]`，脚本将检查权限、打包完整性、完整阅读器主入口、本机 ZIP 导入和原文件查看在断网模拟环境中的表现。该验证使用 Chromium 资源拦截，仍不能替代真机实测与 AGC 正式 Release 签名验收。更多上线清单见 [工程交接与双端上线指南](../docs/HANDOFF.md)。

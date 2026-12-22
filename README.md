@@ -107,7 +107,7 @@ Linux 发布还需执行 `npm run build:linux`（Rust musl target、Zig 与 carg
 
 ## 验证记录
 
-2026-12-20 鸿蒙版与安卓版真机调试记录见 `docs/device-debug-2026-12-20.md`，Web 工作台视觉优化与 `ddyu.loc.cc` 部署修正见 `docs/web-workbench-polish-2026-12-20.md`（本机忽略文档）。项目更新、Obsidian 排版、字号和多文件标签的修复及真机结果见 [阅读与项目更新记录](docs/reader-fixes-2026-11-27.md)。Rust 后端架构、性能对比和迁移结果见 [Rust 重构记录](docs/rust-backend-2026-11-25.md)。实际构建、测试、部署结果及尚未完成的验证见 [验收记录](docs/verification.md)。液态玻璃的设计与兼容策略见 [设计说明](docs/liquid-glass.md)。
+工程全貌、各端现状与鸿蒙/安卓上线差距核对清单见 [工程交接与双端上线指南](docs/HANDOFF.md)。2026-12-20 鸿蒙版与安卓版真机调试记录见 `docs/device-debug-2026-12-20.md`，Web 工作台视觉优化与 `ddyu.loc.cc` 部署修正见 `docs/web-workbench-polish-2026-12-20.md`（本机忽略文档）。项目更新、Obsidian 排版、字号和多文件标签的修复及真机结果见 [阅读与项目更新记录](docs/reader-fixes-2026-11-27.md)。Rust 后端架构、性能对比和迁移结果见 [Rust 重构记录](docs/rust-backend-2026-11-25.md)。实际构建、测试、部署结果及尚未完成的验证见 [验收记录](docs/verification.md)。液态玻璃的设计与兼容策略见 [设计说明](docs/liquid-glass.md)。
 
 ## 目录
 

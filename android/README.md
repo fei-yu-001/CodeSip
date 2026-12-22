@@ -17,7 +17,7 @@
 
 ## 构建
 
-需要 JDK 17+、Node.js 24+ 与本机 `D:\qiqi_me\HarmonyOS\tools\Android` 下的 Android SDK 和 Gradle（见工作区 `tools/README.md`）。
+需要 JDK 17+、Node.js 24+ 与 Android SDK / Gradle。构建脚本优先读取环境变量 `CODESIP_ANDROID_TOOLS` 与 `JAVA_HOME`，未设置时回退本机默认工具目录。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-android.ps1
@@ -40,10 +40,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-android.ps1 -M
 
 正式签名密钥应保存在仓库外并连同 `android/keystore.properties` 一并冷备到 U 盘等离线介质；构建后使用 `apksigner` 校验 `.local/codesip-android-release.apk`（`io.github.feiyu001.codesip.android`，非 debuggable）。
 
-## 与鸿蒙版的差异
+## 验证状态与已知边界
 
-- 2026-12-20 已在华为鸿蒙手机 ADY-AL00（通过卓易通安装）完成 debug 版真机验收：启动、导入 ZIP、代码阅读、批注保存、进程重启与覆盖安装后持久化、阅读助手面板均通过；系统 WebView 缺少的 `AbortSignal.any`/`AbortSignal.timeout` 已在 `native-bridge.js` 用仅限本地源的 polyfill 补齐。
-- 尚未在真机验证：系统分享导出、外部打开只读预览、返回键、局域网同步、模型 API 真实请求、断网与冷启动、release 正式签名安装。记录见 `docs/device-debug-2026-12-20.md`（本机忽略文档）。
-- 明文 HTTP 只由原生桥按白名单放行（模型本机地址、已配对局域网地址）；WebView 页面网络仍受 CSP 约束在 HTTPS 与本机回环。
+- `versionCode 3`（`0.1.0`）已包含：自适应图标（API 26+）、`adjustResize` 软键盘避让、`UiBridge` 三主题状态栏/导航栏同步、系统分享导出（`ShareProvider` + `<queries>`）、外部只读预览（`LocalReaderActivity` + 返回清理）、主文档加载失败原生重试页、多选文件解析、`AbortSignal` polyfill 与游离 `blob:` 下载拦截。
+- 华为鸿蒙手机（卓易通兼容层）已实测通过：正式签名包安装与同指纹覆盖升级、首屏、ZIP 导入、代码阅读、批注与持久化、三主题系统栏同步、软键盘避让、返回键、系统分享导出及外部只读预览。
+- 仍待在纯原生 Android 设备（非卓易通）补测：首次安装与文件选择器、局域网同步（`LanBridge`）、模型 API 真实请求（`QiqiBridge`）、断网冷启动。
+- 明文 HTTP 只由原生桥按白名单放行（模型本机地址、已配对局域网地址）；WebView 页面网络仍受 CSP 约束在 HTTPS 与本机回环。升级 `targetSdk` 至 35 时需同步处理 Edge-to-Edge `WindowInsets` 避让。
 
 `npm run check` 不检查本目录；Java 编译由 Gradle 完成，桥接脚本回归为 `node --import tsx --test tests/android-bridge.test.ts`。
