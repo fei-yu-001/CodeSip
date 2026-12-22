@@ -1,7 +1,24 @@
 import { test, expect } from './fixtures';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { strToU8, zipSync } from 'fflate';
 
 const localOrigin = 'https://codesip-local.invalid';
+const webDist = path.resolve('dist/web');
+const mimeByExt: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+  '.zip': 'application/zip',
+};
 const byosCookies: string[] = [];
 
 test.use({ serviceWorkers: 'block' });
@@ -20,8 +37,23 @@ test.beforeEach(async ({ page }) => {
   byosCookies.length = 0;
   await page.route(`${localOrigin}/**`, async (route) => {
     const url = new URL(route.request().url());
-    const response = await page.request.get(`http://127.0.0.1:4319${url.pathname}${url.search}`);
-    await route.fulfill({ response });
+    const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
+    const filePath = path.resolve(webDist, rel);
+    if (!filePath.startsWith(webDist + path.sep) && filePath !== webDist) {
+      await route.fulfill({ status: 404, body: '' });
+      return;
+    }
+    try {
+      const body = await readFile(filePath);
+      const ext = path.extname(filePath).toLowerCase();
+      await route.fulfill({
+        status: 200,
+        contentType: mimeByExt[ext] || 'application/octet-stream',
+        body,
+      });
+    } catch {
+      await route.fulfill({ status: 404, body: '' });
+    }
   });
   await page.route('https://byos.example.test/api/**', async (route) => {
     const request = route.request();

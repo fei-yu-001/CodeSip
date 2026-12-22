@@ -60,6 +60,10 @@ async function fixture(
   return library;
 }
 const panel = (page: Page) => page.locator('.reader-panel:not([hidden])');
+async function waitForServiceWorker(page: Page) {
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+}
 async function open(page: Page, id: string, path: string, kind = 'notes') {
   await page.goto(`/#${kind}/${id}?file=${encodeURIComponent(path)}`);
   await expect(panel(page).locator('.markdown-content, .cm-editor')).toBeVisible();
@@ -162,6 +166,7 @@ test('file removal requires confirmation, keeps other open files and shared offl
   expect(
     (await keys(page)).filter((key) => key.startsWith(`${userId}:blob:${lib.id}:`)),
   ).toHaveLength(1);
+  await waitForServiceWorker(page);
   await context.setOffline(true);
   await page.reload();
   await expect(panel(page).getByRole('heading', { name: 'Shared note' })).toBeAttached();
@@ -193,6 +198,7 @@ test('deleting the last code file leaves an empty project, clears its blob and d
   expect((await keys(page)).filter((key) => key.startsWith(`${userId}:blob:${lib.id}:`))).toEqual(
     [],
   );
+  await waitForServiceWorker(page);
   await context.setOffline(true);
   await page.reload();
   await expect(
@@ -309,6 +315,7 @@ test('home deletion targets one duplicate project, clears its tabs and local dra
   await page.screenshot({
     path: `.local/file-delete-20261127/${info.project.name}-home-delete.png`,
   });
+  await waitForServiceWorker(page);
   await context.setOffline(true);
   await page.reload();
   await page.getByRole('textbox', { name: '查找笔记库' }).fill(name);

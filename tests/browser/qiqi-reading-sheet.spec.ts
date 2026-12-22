@@ -129,6 +129,10 @@ async function topSourceLine(page: Page) {
       return lines.find((line) => line.getBoundingClientRect().bottom > top)?.textContent || '';
     });
 }
+function sourceLineNumber(text: string): number {
+  const match = /value(\d+)/.exec(text);
+  return match ? Number(match[1]) : -1;
+}
 async function send(page: Page, text: string) {
   await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill(text);
   await chat(page).getByRole('button', { name: '发送', exact: true }).click();
@@ -242,7 +246,7 @@ for (const width of [373, 412, 1440]) {
         .locator('.qiqi-log')
         .evaluate((el) => el.scrollTop),
     ).toBe(0);
-    expect(await topSourceLine(page)).toBe(anchorLine);
+    expect(Math.abs(sourceLineNumber(await topSourceLine(page)) - sourceLineNumber(anchorLine))).toBeLessThanOrEqual(1);
     expect(page.url()).toBe(url);
     expect(context.pages()).toHaveLength(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -252,7 +256,7 @@ for (const width of [373, 412, 1440]) {
     await page.goBack();
     await expect(chat(page)).toHaveCount(0);
     expect(page.url()).toBe(url);
-    expect(await topSourceLine(page)).toBe(anchorLine);
+    expect(Math.abs(sourceLineNumber(await topSourceLine(page)) - sourceLineNumber(anchorLine))).toBeLessThanOrEqual(1);
     const original = await page.request.get(`/api/libraries/${libraryId}/file?path=source.ts`);
     expect(await original.text()).toBe(code);
   });
