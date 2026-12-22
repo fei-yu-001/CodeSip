@@ -1,5 +1,5 @@
 import { sessionSignal } from './data/session';
-import { shareDocument } from './mobile/nativeFiles';
+import { saveDocument, shareDocument } from './mobile/nativeFiles';
 import { useUpdateGuard } from './useUpdateGuard';
 import { createPortal } from 'react-dom';
 import { useState } from 'react';
@@ -35,17 +35,14 @@ export function DocumentEditor({
   useUpdateGuard(open && document.draft ? '请先保存或关闭正在编辑的文档' : undefined);
   if (!open) return null;
   const download = () => {
-    const url = URL.createObjectURL(
-      new Blob([document.content], { type: 'text/markdown;charset=utf-8' }),
-    );
-    const a = window.document.createElement('a');
-    a.href = url;
-    a.download = (path.split('/').pop() || '笔记.md').replace(
+    const filename = (path.split('/').pop() || '笔记.md').replace(
       /\.(md|mdown|markdown|markdn)$/i,
       '-我的编辑版.md',
     );
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void saveDocument(
+      filename,
+      new Blob([document.content], { type: 'text/markdown;charset=utf-8' }),
+    );
     setBackedUp(true);
   };
   return createPortal(

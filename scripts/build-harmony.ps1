@@ -1,11 +1,14 @@
 param(
-    [string]$DevEcoRoot = 'D:\qiqi_me\HarmonyOS\tools\DevEcoStudio',
+    [string]$DevEcoRoot = $(if ($env:DEVECO_STUDIO_HOME) { $env:DEVECO_STUDIO_HOME } else { 'D:\qiqi_me\HarmonyOS\tools\DevEcoStudio' }),
     [ValidateSet('store', 'oss')][string]$Edition = 'oss',
     [ValidateSet('hap', 'app')][string]$PackageType = 'hap',
     [switch]$Unsigned,
     [string]$DevUrl = ''
 )
 $ErrorActionPreference = 'Stop'
+if (!(Test-Path -LiteralPath $DevEcoRoot)) {
+    throw "DevEco Studio not found at '$DevEcoRoot'. Pass -DevEcoRoot or set DEVECO_STUDIO_HOME."
+}
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $Edition = $Edition.ToLowerInvariant()
 $PackageType = $PackageType.ToLowerInvariant()

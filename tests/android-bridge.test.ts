@@ -400,3 +400,53 @@ test('android shim syncs document data-theme to native system bars on trusted or
     globalThis.MutationObserver = previousObserver;
   }
 });
+
+test('android shim intercepts detached anchor click for blob downloads', async () => {
+  const saved: Array<[string, string]> = [];
+  let nativeClicks = 0;
+  class FakeAnchor {
+    isConnected = false;
+    constructor(private attrs: Record<string, string>) {}
+    getAttribute(name: string) {
+      return this.attrs[name] || '';
+    }
+    click() {
+      nativeClicks++;
+    }
+  }
+  const win: Record<string, unknown> = {
+    HTMLAnchorElement: FakeAnchor,
+    CodeSipNativeFiles: {
+      version: () => 1,
+      saveText: (name: string, data: string) => {
+        saved.push([name, data]);
+        return true;
+      },
+    },
+  };
+  win.top = win;
+  const doc = { addEventListener: () => {} };
+  new Function('window', 'location', 'document', source)(win, { origin: ORIGIN }, doc);
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = (async () => ({
+    arrayBuffer: async () => new TextEncoder().encode('# 备份').buffer,
+  })) as unknown as typeof fetch;
+  try {
+    const detachedBlob = new FakeAnchor({
+      href: 'blob:https://codesip-local.invalid/123',
+      download: 'note-我的编辑版.md',
+    });
+    detachedBlob.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(nativeClicks, 0);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0][0], 'note-我的编辑版.md');
+    assert.equal(Buffer.from(saved[0][1], 'base64').toString('utf8'), '# 备份');
+
+    const normalLink = new FakeAnchor({ href: 'https://example.com/a', download: 'a.md' });
+    normalLink.click();
+    assert.equal(nativeClicks, 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});

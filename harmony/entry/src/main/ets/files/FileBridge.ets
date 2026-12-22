@@ -59,9 +59,20 @@ export class FileBridge {
       const data: ShareRequest = JSON.parse(request) as ShareRequest;
       if (typeof data.name !== 'string' || !validName(data.name) || /\.zip$/i.test(data.name) || typeof data.data !== 'string' ||
         data.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data.data)) return false;
-      const bytes = new util.Base64Helper().decodeSync(data.data);
+      const bytes = data.data.length ? new util.Base64Helper().decodeSync(data.data) : new Uint8Array(0);
       if (bytes.byteLength > TEXT_LIMIT) return false;
       return fileInbox.startShare(this.context, new ReceivedFile(data.name, bytes));
+    } catch (_) { return false; }
+  }
+  saveText(name: string, encoded: string): boolean {
+    if (!this.allowedApp()) return false;
+    if (typeof name !== 'string' || !validName(name) || /\.zip$/i.test(name) ||
+      typeof encoded !== 'string' || encoded.length > TEXT_LIMIT * 4 / 3 + 4 ||
+      encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) return false;
+    try {
+      const bytes = encoded.length ? new util.Base64Helper().decodeSync(encoded) : new Uint8Array(0);
+      if (bytes.byteLength > TEXT_LIMIT) return false;
+      return fileInbox.saveText(this.context, new ReceivedFile(name, bytes));
     } catch (_) { return false; }
   }
   shareStatus(): string { return this.allowed() ? fileInbox.shareState() : ''; }

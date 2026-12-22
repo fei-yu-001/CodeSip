@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.net.http.SslError;
 import android.webkit.SslErrorHandler;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -24,16 +25,33 @@ final class AssetServer extends WebViewClient {
   private final Context context;
   private final PageState page;
   private final boolean allowNetwork;
+  private final Runnable onMainPageStart;
+  private final Runnable onMainPageError;
 
   AssetServer(Context context, PageState page, boolean allowNetwork) {
+    this(context, page, allowNetwork, null, null);
+  }
+
+  AssetServer(Context context, PageState page, boolean allowNetwork,
+      Runnable onMainPageStart, Runnable onMainPageError) {
     this.context = context.getApplicationContext();
     this.page = page;
     this.allowNetwork = allowNetwork;
+    this.onMainPageStart = onMainPageStart;
+    this.onMainPageError = onMainPageError;
   }
 
   @Override
   public void onPageStarted(WebView view, String url, Bitmap favicon) {
     page.set(url);
+    if (onMainPageStart != null) onMainPageStart.run();
+  }
+
+  @Override
+  public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+    if (request != null && request.isForMainFrame() && onMainPageError != null) {
+      onMainPageError.run();
+    }
   }
 
   @Override

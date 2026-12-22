@@ -117,6 +117,7 @@ assert.ok(packagedApp.includes(appPrefix + 'index.html'), 'Complete reader entry
 assert.ok(packagedApp.includes(appPrefix + 'local-reader.html'), 'File preview missing from HAP');
 assert.ok(!packagedApp.includes(appPrefix + 'sw.js'), 'Web updater in offline bundle');
 assert.equal(packagedApp.includes(appPrefix + 'codesip-obsidian.zip'), !store);
+assert.equal(packagedApp.includes(appPrefix + 'widget-sandbox.html'), !store, 'widget-sandbox.html');
 for (const component of ['QiqiPanel', 'qiqiAgent', 'LanSyncDialog', 'AccountDialog']) {
   assert.equal(packagedApp.some((name) => name.includes('/assets/' + component + '-')), !store, component);
 }

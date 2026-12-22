@@ -157,7 +157,7 @@
   }
 
   // The packaged WebView has no download manager UI. Page-generated blobs
-  // (assistant configuration exports) are handed to the system save picker.
+  // (assistant configuration exports, Markdown backups) are handed to the system save picker.
   if (files && typeof document !== 'undefined' && document.addEventListener) {
     var encodeBytes = function (bytes) {
       var binary = '';
@@ -165,26 +165,38 @@
         binary += String.fromCharCode.apply(null, bytes.subarray(index, index + 8192));
       return btoa(binary);
     };
+    var interceptBlobAnchor = function (anchor) {
+      if (!anchor || typeof anchor.getAttribute !== 'function') return false;
+      var href = anchor.getAttribute('href') || '';
+      var name = anchor.getAttribute('download') || '';
+      if (href.indexOf('blob:') !== 0 || !name) return false;
+      fetch(href)
+        .then(function (response) { return response.arrayBuffer(); })
+        .then(function (buffer) {
+          files.saveText(name, encodeBytes(new Uint8Array(buffer)));
+        })
+        .catch(function () {});
+      return true;
+    };
     document.addEventListener(
       'click',
       function (event) {
         var node = event.target;
         var anchor = node && node.closest ? node.closest('a[download]') : null;
-        if (!anchor) return;
-        var href = anchor.getAttribute('href') || '';
-        var name = anchor.getAttribute('download') || '';
-        if (href.indexOf('blob:') !== 0 || !name) return;
+        if (!interceptBlobAnchor(anchor)) return;
         event.preventDefault();
         event.stopPropagation();
-        fetch(href)
-          .then(function (response) { return response.arrayBuffer(); })
-          .then(function (buffer) {
-            files.saveText(name, encodeBytes(new Uint8Array(buffer)));
-          })
-          .catch(function () {});
       },
       true
     );
+    var Anchor = window.HTMLAnchorElement || (typeof HTMLAnchorElement !== 'undefined' ? HTMLAnchorElement : null);
+    if (Anchor && Anchor.prototype && typeof Anchor.prototype.click === 'function') {
+      var nativeAnchorClick = Anchor.prototype.click;
+      Anchor.prototype.click = function () {
+        if (!this.isConnected && interceptBlobAnchor(this)) return;
+        return nativeAnchorClick.apply(this, arguments);
+      };
+    }
   }
 
   if (ui && typeof document !== 'undefined' && document.documentElement) {

@@ -297,6 +297,22 @@ export default function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.style.colorScheme = theme === 'warm-slate' ? 'dark' : 'light';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute(
+        'content',
+        theme === 'warm-slate'
+          ? '#141518'
+          : theme === 'sepia-parchment'
+            ? '#EFE6D5'
+            : '#F8F6F0',
+      );
+    }
+    try {
+      (window as Window & { CodeSipUi?: { setTheme?: (value: string) => unknown } }).CodeSipUi?.setTheme?.(theme);
+    } catch {
+      /* Native system bar sync is optional outside packaged apps. */
+    }
     try {
       localStorage.setItem('codesip:reader-theme', theme);
       localStorage.setItem('codesip:theme', theme === 'warm-slate' ? 'dark' : 'light');

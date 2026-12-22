@@ -1,5 +1,6 @@
 import type { LibraryKind } from '../../shared/types';
 import type { ReaderTheme } from './readerState';
+import { storeEdition } from './edition';
 
 export type AppLang = 'zh' | 'en';
 
@@ -64,12 +65,12 @@ export const UI_COPY: Record<AppLang, UiCopy> = {
     codeTitle: '代码项目',
     notesShort: '学习笔记',
     codeShort: '代码项目',
-    assistant: '阅读助手',
-    connect: '连接',
-    sync: '同步',
-    syncing: '同步中',
-    lanFull: '局域网同步',
-    lanShort: '局域网',
+    assistant: storeEdition ? '' : '阅读助手',
+    connect: storeEdition ? '' : '连接',
+    sync: storeEdition ? '' : '同步',
+    syncing: storeEdition ? '' : '同步中',
+    lanFull: storeEdition ? '' : '局域网同步',
+    lanShort: storeEdition ? '' : '局域网',
     importNotes: '导入笔记',
     importCode: '导入项目',
     importShort: '导入',
@@ -106,12 +107,12 @@ export const UI_COPY: Record<AppLang, UiCopy> = {
     codeTitle: 'Code',
     notesShort: 'Notes',
     codeShort: 'Code',
-    assistant: 'Assistant',
-    connect: 'Connect',
-    sync: 'Sync',
-    syncing: 'Syncing',
-    lanFull: 'LAN Sync',
-    lanShort: 'LAN',
+    assistant: storeEdition ? '' : 'Assistant',
+    connect: storeEdition ? '' : 'Connect',
+    sync: storeEdition ? '' : 'Sync',
+    syncing: storeEdition ? '' : 'Syncing',
+    lanFull: storeEdition ? '' : 'LAN Sync',
+    lanShort: storeEdition ? '' : 'LAN',
     importNotes: 'Import Notes',
     importCode: 'Import Project',
     importShort: 'Import',

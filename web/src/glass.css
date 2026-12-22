@@ -825,7 +825,7 @@ textarea::placeholder {
     font-size: 12px;
   }
   .auth-form-area {
-    padding: 30px 28px 40px;
+    padding: 24px 24px calc(40px + env(safe-area-inset-bottom));
   }
   .auth-card h2 {
     font-size: 26px;

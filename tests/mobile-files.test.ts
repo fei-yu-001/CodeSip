@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { build } from 'esbuild';
-import { shareDocument, readNativeFile } from '../web/src/mobile/nativeFiles';
+import { shareDocument, saveDocument, readNativeFile } from '../web/src/mobile/nativeFiles';
 import {
   validateFileName,
   validateFileSize,
@@ -33,9 +33,13 @@ const closed: number[] = [];
 const writes: Uint8Array[] = [];
 let nextFd = 1;
 let ioChunkLimit = Infinity;
+let mkdirExists = false;
 let shared: object | undefined;
+let shareOptions: object | undefined;
 let dismiss: (() => void) | undefined;
 let incomingRecords: object[] = [];
+let pickerSaveUris: string[] = ['file://docs/saved/export.md'];
+let lastSaveOptions: { newFileNames?: string[] } | undefined;
 const sdk = {
   util: {
     generateRandomUUID: randomUUID,
@@ -48,6 +52,11 @@ const sdk = {
       }
     },
   },
+  hilog: {
+    error() {},
+    warn() {},
+    info() {},
+  },
   wantConstant: { Flags: { FLAG_AUTH_READ_URI_PERMISSION: 1 } },
   fileUri: {
     FileUri: class {
@@ -58,8 +67,20 @@ const sdk = {
     },
     getUriFromPath: (value: string) => `file://io.github.feiyu001.codesip${value}`,
   },
+  picker: {
+    DocumentSaveOptions: class {
+      newFileNames?: string[];
+    },
+    DocumentViewPicker: class {
+      constructor(public context?: object) {}
+      async save(options?: { newFileNames?: string[] }) {
+        lastSaveOptions = options;
+        return pickerSaveUris;
+      }
+    },
+  },
   fileIo: {
-    OpenMode: { READ_ONLY: 0, WRITE_ONLY: 1, CREATE: 64 },
+    OpenMode: { READ_ONLY: 0, WRITE_ONLY: 1, CREATE: 64, TRUNC: 512 },
     async open(uri: string, mode: number) {
       opens.push({ uri, mode });
       if (mode === 0 && !source.has(uri)) throw new Error('no grant');
@@ -88,7 +109,13 @@ const sdk = {
       handle.position += chunk.length;
       return chunk.length;
     },
-    async mkdir() {},
+    async mkdir(_path: string, recursive?: boolean) {
+      if (recursive && mkdirExists) {
+        const err = new Error('File exists') as Error & { code?: number };
+        err.code = 13900015;
+        throw err;
+      }
+    },
     async write(fd: number, buffer: ArrayBuffer, options: { offset?: number; length: number }) {
       assert.equal(options.offset, undefined, 'sequential writes use the descriptor position');
       const chunk = new Uint8Array(buffer).slice(0, Math.min(options.length, ioChunkLimit));
@@ -101,6 +128,8 @@ const sdk = {
     },
   },
   systemShare: {
+    SelectionMode: { SINGLE: 0, BATCH: 1 },
+    SharePreviewMode: { DEFAULT: 0, DETAIL: 1 },
     async getSharedData() {
       return { getRecords: () => incomingRecords };
     },
@@ -117,14 +146,16 @@ const sdk = {
       off() {
         dismiss = undefined;
       }
-      async show() {}
+      async show(_context: object, options: object) {
+        shareOptions = options;
+      }
     },
   },
 };
 Object.assign(globalThis, { __codesipFilesSDK: sdk, AppStorage: { setOrCreate() {} } });
 const compiled = await build({
   stdin: {
-    contents: `export * from './harmony/entry/src/main/ets/files/FilePolicy.ets'; export * from './harmony/entry/src/main/ets/files/FileInbox.ets'; export * from './harmony/entry/src/main/ets/files/FileBridge.ets'; export * from './harmony/entry/src/main/ets/files/LocalAssets.ets';`,
+    contents: `export * from './harmony/entry/src/main/ets/files/FilePolicy.ets'; export * from './harmony/entry/src/main/ets/files/FileInbox.ets'; export * from './harmony/entry/src/main/ets/files/FileBridge.ets'; export * from './harmony/entry/src/main/ets/files/LocalAssets.ets'; export * from './harmony/entry/src/main/ets/ui/UiBridge.ets';`,
     resolveDir: process.cwd(),
     loader: 'ts',
   },
@@ -141,7 +172,7 @@ const compiled = await build({
         context.onResolve({ filter: /^@kit\./ }, (args) => ({ path: args.path, namespace: 'sdk' }));
         context.onLoad({ filter: /.*/, namespace: 'sdk' }, () => ({
           contents:
-            'export const { util, fileIo, fileUri, wantConstant, systemShare } = globalThis.__codesipFilesSDK;',
+            'export const { util, fileIo, fileUri, picker, wantConstant, systemShare, hilog } = globalThis.__codesipFilesSDK;',
           loader: 'js',
         }));
       },
@@ -159,6 +190,10 @@ function reset() {
   handles.clear();
   writes.length = 0;
   shared = undefined;
+  shareOptions = undefined;
+  lastSaveOptions = undefined;
+  pickerSaveUris = ['file://docs/saved/export.md'];
+  mkdirExists = false;
   ioChunkLimit = Infinity;
 }
 function fixture(name: string, content: Uint8Array = new TextEncoder().encode('# 只读原文\r\n')) {
@@ -586,4 +621,94 @@ test('native receipt notifications carry no document data and unsubscribe cleanl
   const count = calls.length;
   native.fileInbox.close();
   assert.equal(calls.length, count);
+});
+
+test('harmony share tolerates existing codesip-share root directory (EEXIST 13900015)', async () => {
+  reset();
+  mkdirExists = true;
+  const sharedApp = appBridge();
+  const payload = Buffer.from('# existing share dir\n', 'utf8');
+  assert.equal(
+    sharedApp.api.shareText(JSON.stringify({ name: 'demo.md', data: payload.toString('base64') })),
+    true,
+  );
+  for (let i = 0; i < 40 && !shared; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.ok(shared);
+  assert.deepEqual(shareOptions, { selectionMode: 0, previewMode: 0 });
+  assert.deepEqual(Buffer.concat(writes), payload);
+  dismiss!();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(sharedApp.api.shareStatus(), 'closed');
+});
+
+test('harmony saveText validates inputs and writes through DocumentViewPicker', async () => {
+  reset();
+  const sharedApp = appBridge();
+  const content = Buffer.from('# 编辑备份\n', 'utf8');
+  assert.equal(sharedApp.api.saveText('../escape.md', content.toString('base64')), false);
+  assert.equal(sharedApp.api.saveText('archive.zip', content.toString('base64')), false);
+  assert.equal(bridge(local).api.saveText('note.md', content.toString('base64')), false);
+  assert.equal(sharedApp.api.saveText('note-我的编辑版.md', content.toString('base64')), true);
+  for (let i = 0; i < 40 && writes.length === 0; i++)
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(lastSaveOptions?.newFileNames, ['note-我的编辑版.md']);
+  assert.deepEqual(Buffer.concat(writes), content);
+  assert.equal(handles.size, 0);
+});
+
+test('web saveDocument prefers native saveText when available', async (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const saved: Array<[string, string]> = [];
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      CodeSipFiles: {
+        version: () => 1,
+        saveText: (name: string, encoded: string) => {
+          saved.push([name, encoded]);
+          return true;
+        },
+      },
+    },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  const mode = await saveDocument('config.json', new Blob(['{"ok":true}']));
+  assert.equal(mode, 'native');
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0][0], 'config.json');
+  assert.equal(Buffer.from(saved[0][1], 'base64').toString('utf8'), '{"ok":true}');
+});
+
+test('harmony UiBridge syncs window background and system bar colors only for trusted app', () => {
+  const bgCalls: string[] = [];
+  const barCalls: Array<Record<string, string>> = [];
+  native.windowTheme.bind({
+    setWindowBackgroundColor: (color: string) => bgCalls.push(color),
+    setWindowSystemBarProperties: async (props: Record<string, string>) => {
+      barCalls.push(props);
+    },
+  });
+  const trustedUi = new native.UiBridge({
+    getUrl: () => app,
+    getLastJavascriptProxyCallingFrameUrl: () => app,
+  });
+  const untrustedUi = new native.UiBridge({
+    getUrl: () => local,
+    getLastJavascriptProxyCallingFrameUrl: () => local,
+  });
+  assert.equal(trustedUi.version(), 1);
+  assert.equal(untrustedUi.version(), 0);
+  assert.equal(untrustedUi.setTheme('warm-slate'), false);
+  assert.equal(trustedUi.setTheme('warm-slate'), true);
+  assert.equal(bgCalls.at(-1), '#141518');
+  assert.equal(barCalls.at(-1)?.statusBarContentColor, '#E5FFFFFF');
+  assert.equal(trustedUi.setTheme('sepia-parchment'), true);
+  assert.equal(bgCalls.at(-1), '#EFE6D5');
+  assert.equal(barCalls.at(-1)?.statusBarContentColor, '#2A241B');
+  assert.equal(trustedUi.setTheme('paper-light'), true);
+  assert.equal(bgCalls.at(-1), '#F8F6F0');
+  assert.equal(barCalls.at(-1)?.statusBarContentColor, '#1C1B18');
 });

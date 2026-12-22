@@ -33,7 +33,7 @@ public final class LocalReaderActivity extends Activity {
     settings.setBuiltInZoomControls(false);
     settings.setDisplayZoomControls(false);
     settings.setTextZoom(100);
-    webView.setBackgroundColor(0xFFF3F2ED);
+    webView.setBackgroundColor(0xFFF8F6F0);
     webView.setWebViewClient(new AssetServer(this, page, false));
     webView.addJavascriptInterface(new FileBridge(inbox, page, true,
         () -> runOnUiThread(this::openLibrary),
@@ -90,7 +90,14 @@ public final class LocalReaderActivity extends Activity {
   }
 
   @Override
+  public void onBackPressed() {
+    if (!opened) inbox.close();
+    super.onBackPressed();
+  }
+
+  @Override
   protected void onDestroy() {
+    if (!opened) inbox.close();
     inbox.detachReader(page);
     inbox.detachHost(this);
     webView.destroy();

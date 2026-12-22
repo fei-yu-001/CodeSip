@@ -8,6 +8,7 @@ import {
 } from './qiqiChat';
 import { assistantConfigDocument, parseAssistantConfig } from './assistantConfig';
 import { assistantModels } from './qiqiProviders';
+import { saveDocument } from './mobile/nativeFiles';
 import { useUpdateGuard } from './useUpdateGuard';
 import {
   buildDailyUsageBars,
@@ -83,12 +84,8 @@ export default function QiqiSettings({
     const blob = new Blob([JSON.stringify(assistantConfigDocument(draft, includeKey), null, 2)], {
       type: 'application/json',
     });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `codesip-assistant-${(draft.name || '阅读助手').replace(/[\\/:*?"<>|]/g, '-')}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const filename = `codesip-assistant-${(draft.name || '阅读助手').replace(/[\\/:*?"<>|]/g, '-')}.json`;
+    void saveDocument(filename, blob);
   };
   const importConfig = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];

@@ -177,6 +177,16 @@ final class FileInbox {
     return true;
   }
 
+  void close() {
+    synchronized (this) {
+      generation++;
+      current = null;
+      loading = false;
+      error = "";
+    }
+    notifyChanged();
+  }
+
   boolean openLibrary(String id) {
     synchronized (this) {
       if (current == null || id == null || !current.id.equals(id)) return false;

@@ -1,10 +1,13 @@
 param(
-    [string]$AndroidToolsRoot = 'D:\qiqi_me\HarmonyOS\tools\Android',
-    [string]$JavaHome = 'D:\ruangong\java\jdk-21',
+    [string]$AndroidToolsRoot = $(if ($env:CODESIP_ANDROID_TOOLS) { $env:CODESIP_ANDROID_TOOLS } else { 'D:\qiqi_me\HarmonyOS\tools\Android' }),
+    [string]$JavaHome = $(if ($env:JAVA_HOME) { $env:JAVA_HOME } else { 'D:\ruangong\java\jdk-21' }),
     [ValidateSet('debug', 'release')][string]$Mode = 'debug',
     [switch]$SkipStage
 )
 $ErrorActionPreference = 'Stop'
+if (!(Test-Path -LiteralPath $AndroidToolsRoot)) {
+    throw "Android tools root not found at '$AndroidToolsRoot'. Pass -AndroidToolsRoot or set CODESIP_ANDROID_TOOLS."
+}
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $env:JAVA_HOME = $JavaHome
 $env:ANDROID_HOME = Join-Path $AndroidToolsRoot 'sdk'

@@ -8,6 +8,7 @@ import { QiqiBridge, QIQI_BRIDGE_PERMISSION } from '../qiqi/QiqiBridge';
 import { localAsset } from '../files/LocalAssets';
 import { LOCAL_ORIGIN, trustedApp, trustedLocal } from '../files/FilePolicy';
 import { fileInbox } from '../files/FileInbox';
+import { UiBridge, UI_BRIDGE_PERMISSION, windowTheme } from '../ui/UiBridge';
 import { webview } from '@kit.ArkWeb';
 @Entry
 @Component
@@ -18,11 +19,17 @@ struct Index {
   private lan: LanSyncBridge = new LanSyncBridge(this.controller);
   // #endif
   private localController: webview.WebviewController = new webview.WebviewController();
-  private files: FileBridge = new FileBridge(this.controller, this.getUIContext().getHostContext() as common.UIAbilityContext);
-  private storage: StorageBridge = new StorageBridge(this.controller, this.getUIContext().getHostContext() as common.UIAbilityContext);
-  private localFiles: FileBridge = new FileBridge(this.localController, this.getUIContext().getHostContext() as common.UIAbilityContext);
+  private ui: UiBridge = new UiBridge(this.controller);
+  private abilityContext(): common.UIAbilityContext {
+    return (AppStorage.get<common.UIAbilityContext>('codesipContext') ??
+      this.getUIContext().getHostContext()) as common.UIAbilityContext;
+  }
+  private files: FileBridge = new FileBridge(this.controller, this.abilityContext());
+  private storage: StorageBridge = new StorageBridge(this.controller, this.abilityContext());
+  private localFiles: FileBridge = new FileBridge(this.localController, this.abilityContext());
   @StorageLink('codesipFileScreen') @Watch('updateActivity') fileScreen: boolean = false;
   @StorageLink('codesipForeground') @Watch('updateActivity') foreground: boolean = true;
+  @StorageLink('codesipBarColor') barColor: string = '#F8F6F0';
   private stopFileEvents?: () => void;
   @State failed: boolean = false;
   @State libraryMounted: boolean = false;
@@ -40,6 +47,7 @@ struct Index {
     // #endif
     try { this.controller.deleteJavaScriptRegister('CodeSipFiles'); } catch (_) {}
     try { this.controller.deleteJavaScriptRegister('CodeSipStorage'); } catch (_) {}
+    try { this.controller.deleteJavaScriptRegister('CodeSipUi'); } catch (_) {}
     try { this.localController.deleteJavaScriptRegister('CodeSipFiles'); } catch (_) {}
     try {
       webview.WebCookieManager.saveCookieSync();
@@ -68,6 +76,8 @@ struct Index {
   private updateActivity(): void {
     // Pause only the hidden surface. Global timer suspension would also freeze
     // explicit saves, sync responses and the other visible WebView.
+    if (this.fileScreen) windowTheme.applyPreview();
+    else windowTheme.restoreAppTheme();
     if (this.libraryMounted) this.activity(this.controller, this.foreground && !this.fileScreen, false);
     if (this.fileScreen) this.activity(this.localController, this.foreground, true);
   }
@@ -84,9 +94,11 @@ struct Index {
           .onControllerAttached(() => {
             this.libraryMounted = true;
             this.controller.registerJavaScriptProxy(this.files, 'CodeSipFiles',
-              ['version', 'events', 'read', 'pendingImport', 'acknowledgeImport', 'shareText', 'shareStatus'], [], FILE_BRIDGE_PERMISSION);
+              ['version', 'events', 'read', 'pendingImport', 'acknowledgeImport', 'shareText', 'saveText', 'shareStatus'], [], FILE_BRIDGE_PERMISSION);
             this.controller.registerJavaScriptProxy(this.storage, 'CodeSipStorage',
               ['version', 'read', 'write', 'remove', 'list', 'readBlob', 'writeBlob', 'listBlobs'], [], STORAGE_PERMISSION);
+            this.controller.registerJavaScriptProxy(this.ui, 'CodeSipUi',
+              ['version', 'setTheme'], [], UI_BRIDGE_PERMISSION);
             // #if oss
             this.controller.registerJavaScriptProxy(this.lan, 'CodeSipLan',
               ['version', 'pair', 'unpair', 'request', 'cancelAll'], [], LAN_BRIDGE_PERMISSION);
@@ -106,7 +118,7 @@ struct Index {
             this.failed = false;
           })
           .onPageEnd(() => this.updateActivity())
-          .onInterceptRequest((event) => localAsset(event.request, this.getUIContext().getHostContext() as common.UIAbilityContext, true) as WebResourceResponse)
+          .onInterceptRequest((event) => localAsset(event.request, this.abilityContext(), true) as WebResourceResponse)
           .onErrorReceive((event) => {
             if (event && event.request.isMainFrame()) { this.failed = true; }
           })
@@ -134,12 +146,14 @@ struct Index {
           .mixedMode(MixedMode.None)
           .zoomAccess(false)
           .onPageEnd(() => this.updateActivity())
-          .onInterceptRequest((event) => localAsset(event.request, this.getUIContext().getHostContext() as common.UIAbilityContext) as WebResourceResponse)
+          .onInterceptRequest((event) => localAsset(event.request, this.abilityContext()) as WebResourceResponse)
           .onOverrideUrlLoading((request: WebResourceRequest) => request.getRequestUrl() !== LOCAL_ORIGIN + '/local-reader.html')
           .onSslErrorEventReceive((event) => { if (event) event.handler.handleCancel(); })
           .width('100%').height('100%')
       }
     }.width('100%').height('100%')
+      .backgroundColor(this.barColor)
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
   onBackPress(): boolean {
     if (this.fileScreen) { fileInbox.close(); return true; }

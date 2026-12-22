@@ -1,5 +1,7 @@
-import { fileIo, fileUri } from '@kit.CoreFileKit';
+import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { common, Want, wantConstant } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { systemShare } from '@kit.ShareKit';
 import { util } from '@kit.ArkTS';
 import { CHUNK_SIZE, fileLimit, validIncomingUri, validName, shareType } from './FilePolicy';
@@ -40,6 +42,7 @@ export class FileInbox {
   private error: string = '';
   private loading: boolean = false;
   private shareBusy: boolean = false;
+  private saveBusy: boolean = false;
   private status: string = '';
   private sharedBytes: number = 0;
   private outgoing: Array<string> = [];
@@ -124,10 +127,54 @@ export class FileInbox {
   }
   shareState(): string { return this.status; }
   startShare(context: common.UIAbilityContext, file: ReceivedFile): boolean {
-    if (this.shareBusy) return false;
+    if (this.shareBusy || !context) return false;
     this.shareBusy = true; this.status = 'opening';
-    this.performShare(context, file).catch(() => { this.status = 'error'; }).finally(() => { this.shareBusy = false; });
+    this.performShare(context, file).catch((err: BusinessError) => {
+      hilog.error(0x0000, 'CodeSip', 'Share failed: %{public}d', err?.code ?? -1);
+      this.status = 'error';
+    }).finally(() => { this.shareBusy = false; });
     return true;
+  }
+  saveText(context: common.UIAbilityContext, file: ReceivedFile): boolean {
+    if (this.saveBusy || !context) return false;
+    this.saveBusy = true;
+    this.performSave(context, file).catch((err: BusinessError) => {
+      hilog.error(0x0000, 'CodeSip', 'Save failed: %{public}d', err?.code ?? -1);
+    }).finally(() => { this.saveBusy = false; });
+    return true;
+  }
+  private async ensureDir(path: string): Promise<void> {
+    try {
+      await fileIo.mkdir(path, true);
+    } catch (err) {
+      const code = (err as BusinessError)?.code;
+      if (code !== 13900015) throw new Error('mkdir failed');
+    }
+  }
+  private async writeAll(fd: number, bytes: Uint8Array): Promise<void> {
+    let offset = 0;
+    while (offset < bytes.length) {
+      const chunk = bytes.slice(offset, Math.min(offset + CHUNK_SIZE, bytes.length));
+      const count = await fileIo.write(fd, chunk.buffer as ArrayBuffer, { length: chunk.byteLength });
+      if (count <= 0 || count > chunk.byteLength) throw new Error('write failed');
+      offset += count;
+    }
+  }
+  private async performSave(context: common.UIAbilityContext, file: ReceivedFile): Promise<void> {
+    const options = new picker.DocumentSaveOptions();
+    options.newFileNames = [file.name];
+    const documentPicker = new picker.DocumentViewPicker(context);
+    const uris = await documentPicker.save(options);
+    if (!uris || uris.length === 0 || !uris[0]) return;
+    const output = await fileIo.open(
+      uris[0],
+      fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC,
+    );
+    try {
+      await this.writeAll(output.fd, file.bytes);
+    } finally {
+      await fileIo.close(output);
+    }
   }
   private async performShare(context: common.UIAbilityContext, file: ReceivedFile): Promise<void> {
     // Each export has an unguessable directory, never overwrites the source, and
@@ -135,19 +182,13 @@ export class FileInbox {
     // app launch so dismiss cannot race the receiving app's read.
     if (this.outgoing.length >= 12 || this.sharedBytes + file.bytes.byteLength > 64 * 1024 * 1024) throw new Error('share limit');
     const root = context.cacheDir + '/codesip-share';
-    await fileIo.mkdir(root, true);
+    await this.ensureDir(root);
     const directory = root + '/' + util.generateRandomUUID();
     await fileIo.mkdir(directory);
     const path = directory + '/' + file.name;
     const output = await fileIo.open(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY);
     try {
-      let offset = 0;
-      while (offset < file.bytes.length) {
-        const chunk = file.bytes.slice(offset, Math.min(offset + CHUNK_SIZE, file.bytes.length));
-        const count = await fileIo.write(output.fd, chunk.buffer as ArrayBuffer, { length: chunk.byteLength });
-        if (count <= 0 || count > chunk.byteLength) throw new Error('share write');
-        offset += count;
-      }
+      await this.writeAll(output.fd, file.bytes);
     } finally { await fileIo.close(output); }
     this.outgoing.push(directory);
     this.sharedBytes += file.bytes.byteLength;
@@ -156,8 +197,13 @@ export class FileInbox {
     await new Promise<void>((resolve, reject) => {
       const dismiss = (): void => { this.status = 'closed'; controller.off('dismiss', dismiss); resolve(); };
       controller.on('dismiss', dismiss);
-      controller.show(context, {}).then(() => { if (this.status !== 'closed') this.status = 'shown'; }).catch(() => {
-        controller.off('dismiss', dismiss); reject(new Error('share failed'));
+      const options: systemShare.ShareControllerOptions = {
+        selectionMode: systemShare.SelectionMode.SINGLE,
+        previewMode: systemShare.SharePreviewMode.DEFAULT,
+      };
+      controller.show(context, options).then(() => { if (this.status !== 'closed') this.status = 'shown'; }).catch((err: BusinessError) => {
+        controller.off('dismiss', dismiss);
+        reject(err);
       });
     });
   }

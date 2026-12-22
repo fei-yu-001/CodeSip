@@ -26,6 +26,7 @@ export interface NativeFiles {
   share(id: string): boolean;
   shareText(request: string): boolean;
   shareStatus(): string;
+  saveText?(name: string, encoded: string): boolean;
   close(): boolean;
 }
 declare global {
@@ -96,8 +97,33 @@ export async function shareDocument(
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
+  document.body?.appendChild(link);
   link.click();
+  link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
+  return 'download';
+}
+
+export async function saveDocument(name: string, blob: Blob): Promise<'native' | 'download'> {
+  const bridge = nativeFiles();
+  if (bridge?.saveText && !/\.zip$/i.test(name)) {
+    try {
+      const clean = validateFileName(name);
+      validateFileSize(clean, blob.size);
+      const encoded = bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
+      if (bridge.saveText(clean, encoded)) return 'native';
+    } catch {
+      /* Fall back to browser download if native save rejects this file. */
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body?.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
   return 'download';
 }
 

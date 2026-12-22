@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { cp, readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
+import { cp, readFile, writeFile, mkdir, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from 'vite';
 
@@ -77,6 +77,7 @@ if (devUrl) {
   for (const bridge of [
     `${source}/ets/files/FileBridge.ets`,
     `${source}/ets/files/StorageBridge.ets`,
+    `${source}/ets/ui/UiBridge.ets`,
     `${source}/ets/lan/LanSyncBridge.ets`,
     `${source}/ets/qiqi/QiqiBridge.ets`,
   ]) {
@@ -108,6 +109,7 @@ process.env.CODESIP_EDITION = edition;
 const outDir = path.join(root, raw, 'app');
 await build({ build: { outDir }, logLevel: 'warn' });
 if (store) {
+  await rm(path.join(outDir, 'widget-sandbox.html'), { force: true });
   const assets = path.join(outDir, 'assets');
   for (const name of await readdir(assets)) {
     if (/^(QiqiPanel|qiqiAgent|LanSyncDialog|AccountDialog|ImportDialog)-/i.test(name))
