@@ -448,7 +448,7 @@
   padding: 4px 10px 16px;
 }
 
-.app.reading .file-panel .tree summary,
+.app.reading .file-panel .tree-folder-toggle,
 .app.reading .file-panel .tree-file {
   border-radius: 10px;
   margin: 2px 0;
@@ -458,7 +458,7 @@
     color 0.14s ease;
 }
 
-.app.reading .file-panel .tree summary:hover,
+.app.reading .file-panel .tree-folder-toggle:hover,
 .app.reading .file-panel .tree-file:hover {
   background: var(--bg-surface-muted);
   color: var(--text-primary);
@@ -471,7 +471,7 @@
   box-shadow: none;
 }
 
-.app.reading .file-panel .tree summary:focus-visible,
+.app.reading .file-panel .tree-folder-toggle:focus-visible,
 .app.reading .file-panel .tree-file:focus-visible {
   outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
   outline-offset: -2px;
@@ -547,7 +547,7 @@
     min-height: 40px;
   }
 
-  .app.reading .file-panel .tree summary,
+  .app.reading .file-panel .tree-folder-toggle,
   .app.reading .file-panel .tree-file {
     min-height: 40px;
     font-size: 13.5px;
@@ -638,7 +638,7 @@
   .reader-panel .code-annotate-btn,
   .modal .field > select,
   .app.reading .file-panel > .file-filter,
-  .app.reading .file-panel .tree summary,
+  .app.reading .file-panel .tree-folder-toggle,
   .app.reading .file-panel .tree-file {
     transition: none;
   }

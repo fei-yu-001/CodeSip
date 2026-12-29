@@ -43,7 +43,7 @@
     font-size: 13px;
   }
   .app.reading .tree-file,
-  .app.reading .tree summary {
+  .app.reading .tree-folder-toggle {
     font-size: 13px;
   }
 }

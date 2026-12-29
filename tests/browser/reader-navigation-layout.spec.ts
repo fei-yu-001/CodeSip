@@ -69,7 +69,7 @@ test('the directory stays outside the source text and opens from the mobile tool
     await page.getByRole('button', { name: '定位当前文件' }).click();
     await expect(page.locator('.tree-file[aria-current="page"]')).toBeFocused();
     await expect(page.locator('.tree-file.active')).toBeInViewport();
-    await page.locator('.tree summary').first().click();
+    await page.locator('.tree .tree-folder-toggle').first().click();
     await expect(page.locator('.tree-file.active')).toHaveCount(0);
     await page.getByRole('button', { name: '定位当前文件' }).click();
     await expect(page.locator('.tree-file.active')).toBeFocused();

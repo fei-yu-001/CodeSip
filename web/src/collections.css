@@ -96,7 +96,7 @@
 .card-footer,
 .add-card strong,
 .tree-file,
-.tree summary {
+.tree-folder-toggle {
   color: var(--muted);
 }
 .card-footer {
