@@ -37,7 +37,7 @@ async function cache(page: Page, key: string) {
   }, key);
 }
 async function openLogin(page: Page) {
-  await page.getByRole('button', { name: '账号与退出', exact: true }).click();
+  await page.getByRole('button', { name: '账号与退出' }).click();
   await page
     .getByRole('dialog', { name: '当前账号', exact: true })
     .getByRole('button', { name: '连接同步服务器', exact: true })
@@ -52,7 +52,7 @@ async function submitLogin(page: Page, secret = password) {
 }
 /** Logout and expiry land in the local-first space. The top-bar button exists at every width. */
 async function expectLocalSpace(page: Page) {
-  await expect(page.getByRole('button', { name: '账号与退出', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: '账号与退出' })).toHaveAttribute(
     'title',
     /当前空间：本机/,
   );

@@ -5,7 +5,7 @@ async function syncNow(page: Page) {
   await closeReaderTools(page);
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   await (await readerControl(page, '同步')).click();
-  await expect(page.getByRole('button', { name: '正在同步', exact: true })).toHaveCount(0, {
+  await expect(page.getByRole('button', { name: '同步中', exact: true })).toHaveCount(0, {
     timeout: 30000,
   });
   await closeReaderTools(page);
@@ -97,11 +97,11 @@ test('reader actions remain reachable in long documents, selected text is annota
       selection.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));
     });
-  await expect(page.getByRole('button', { name: '添加笔记批注' })).toContainText('选段批注');
+  await expect(page.getByRole('button', { name: '选段批注', exact: true })).toContainText('选段批注');
   expect(await page.evaluate(() => window.getSelection()?.toString())).toContain(
     '选择这段文字记录想法',
   );
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '选段批注', exact: true }).click();
   await expect(page.locator('.drawer-snippet')).toContainText('选择这段文字记录想法');
   await page.getByRole('textbox', { name: '批注内容' }).fill('选段批注测试');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
@@ -111,7 +111,7 @@ test('reader actions remain reachable in long documents, selected text is annota
   await expect
     .poll(() => page.locator('article.markdown').evaluate((element) => element.scrollTop))
     .toBeGreaterThan(4900);
-  await expect(page.getByRole('button', { name: '添加笔记批注' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: '批注', exact: true })).toBeInViewport();
   await expect(page.getByRole('button', { name: '阅读设置', exact: true })).toBeInViewport();
   const geometry = await page.locator('article.markdown').evaluate((element) => ({
     article: element.getBoundingClientRect().bottom,
@@ -119,14 +119,14 @@ test('reader actions remain reachable in long documents, selected text is annota
   }));
   expect(geometry.article).toBeLessThanOrEqual(geometry.actions + 1);
   await page.screenshot({ path: `.local/screenshots/${info.project.name}-reading-actions.png` });
-  await page.getByRole('button', { name: '查看批注列表' }).click();
+  await page.getByRole('button', { name: '批注列表', exact: true }).click();
   await page
     .getByRole('dialog', { name: '批注列表' })
     .getByRole('button', { name: /选段批注测试/ })
     .click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('从底部列表修改批注');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
-  await page.getByRole('button', { name: '查看批注列表' }).click();
+  await page.getByRole('button', { name: '批注列表', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '批注列表' })).toContainText('从底部列表修改批注');
   await page
     .getByRole('dialog', { name: '批注列表' })
@@ -162,7 +162,7 @@ test('edited documents restore local drafts, save independent copies and leave s
   await expect(page.locator('.markdown-content')).toContainText('手机补充的理解');
   await expect(page.locator('.reading-copy-status')).toContainText('本机草稿');
   expect(await copy(page, lib.id)).toBeNull();
-  await page.getByRole('button', { name: '编辑文档', exact: true }).click();
+  await page.getByRole('button', { name: '继续编辑文档', exact: true }).click();
   await expect(input).toHaveValue('# 我的编辑版\n\n手机补充的理解。');
   await page.getByRole('button', { name: '保存编辑版', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '编辑文档', exact: true })).toHaveCount(0);
@@ -232,7 +232,7 @@ test('conflicting document writes preserve both versions until explicitly resolv
   expect(remote.ok()).toBeTruthy();
   await page.getByRole('button', { name: '保存编辑版', exact: true }).click();
   await syncNow(page);
-  await page.getByRole('button', { name: '编辑文档', exact: true }).click();
+  await page.getByRole('button', { name: '继续编辑文档', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('其他设备已修改');
   await expect(page.getByRole('textbox', { name: '文档内容' })).toHaveValue('# 本机正在写的版本');
   expect((await copy(page, lib.id)).content).toBe('# 其他设备的版本');
@@ -254,7 +254,7 @@ test('conflicting document writes preserve both versions until explicitly resolv
   });
   await page.getByRole('button', { name: '保存编辑版', exact: true }).click();
   await syncNow(page);
-  await page.getByRole('button', { name: '编辑文档', exact: true }).click();
+  await page.getByRole('button', { name: '继续编辑文档', exact: true }).click();
   await page.getByRole('button', { name: '采用云端版本', exact: true }).click();
   await expect(page.getByRole('textbox', { name: '文档内容' })).toHaveValue('# 保留云端的版本');
 });

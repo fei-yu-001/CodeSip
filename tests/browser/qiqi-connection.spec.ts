@@ -80,7 +80,7 @@ async function configure(page: Page, gateway: Gateway, legacyPolicy = false) {
   expect(response?.headers()['content-security-policy']).toContain(
     legacyPolicy ? "connect-src 'self';" : "connect-src 'self' https:",
   );
-  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   const dialog = chat(page);
   await dialog.getByRole('button', { name: '阅读助手 API 设置' }).click();
   await dialog.getByRole('textbox', { name: 'API 地址', exact: true }).fill(gateway.baseUrl);
@@ -178,7 +178,7 @@ test('updating a cached old policy restores the agent connection and keeps local
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await page.reload();
     expect(await version()).toBe(oldVersion);
-    await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+    await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
     await dialog.getByRole('textbox', { name: '给阅读助手的消息' }).fill(question);
     await dialog.getByRole('button', { name: '发送', exact: true }).click();
     await expect(dialog.getByRole('alert')).toContainText('连接失败');
@@ -194,7 +194,7 @@ test('updating a cached old policy restores the agent connection and keeps local
       .getByRole('button', { name: '重载更新', exact: true })
       .click();
     await expect.poll(version).toBe(baseVersion);
-    await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+    await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
     await expect(dialog.getByText(question, { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: '阅读助手 API 设置' }).click();
     await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue(secret);

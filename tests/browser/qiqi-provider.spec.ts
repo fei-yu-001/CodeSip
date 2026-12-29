@@ -16,7 +16,7 @@ async function openAssistant(page: import('@playwright/test').Page) {
   );
   expect(response.ok()).toBeTruthy();
   await page.goto('/');
-  await page.getByRole('button', { name: '打开阅读助手' }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   return page.getByRole('dialog', { name: '阅读助手', exact: true });
 }
 

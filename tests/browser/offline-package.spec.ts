@@ -66,7 +66,7 @@ test('a mirror update removes stale files but keeps annotations and the personal
   await first.getByRole('button', { name: '导入并开始阅读', exact: true }).click();
   // The import opens the first file directly.
   await expect(page.getByRole('heading', { name: '记录', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('镜像后仍要保留的批注');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await expect(page.locator('.annotation-pill')).toContainText('镜像后仍要保留的批注');

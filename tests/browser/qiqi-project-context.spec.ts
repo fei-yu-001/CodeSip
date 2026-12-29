@@ -80,7 +80,7 @@ async function open(page: Page) {
     'content',
     /name="codesip-version" content="([^"]+)"/.exec(built)![1],
   );
-  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
 }
 for (const width of [373, 412, 1440]) {
   test(`automatic file context, related code and follow-ups at ${width}px`, async ({
@@ -156,7 +156,7 @@ for (const width of [373, 412, 1440]) {
           .evaluate((el) => el.scrollTop),
       )
       .toBeGreaterThan(0);
-    await page.getByRole('button', { name: '展开阅读助手', exact: true }).click();
+    await page.getByRole('button', { name: '展开阅读助手' }).click();
     await expect(chat(page)).toBeVisible();
     await chat(page).getByRole('button', { name: '关闭阅读助手', exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -190,7 +190,7 @@ test('changing projects or active tabs does not forward another project or a hid
     location.hash = `code/${id}?file=src/Controller.java`;
   }, libraryId);
   await expect(reader(page).locator('.cm-content')).toBeVisible();
-  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   await expect(chat(page).locator('.qiqi-pending-context')).toContainText('src/Controller.java');
   await send(page, '这个类呢？');
   await expect(chat(page).locator('.qiqi-answer').last()).toContainText('收到');
@@ -215,7 +215,7 @@ test('changing projects or active tabs does not forward another project or a hid
     location.hash = `code/${id}?file=second.ts`;
   }, otherLibraryId);
   await expect(reader(page).locator('.cm-content')).toContainText('PROJECT_TWO_ENTRY');
-  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   await send(page, '解释当前项目');
   await expect(chat(page).locator('.qiqi-answer').last()).toContainText('收到');
   expect(requests).toHaveLength(3);

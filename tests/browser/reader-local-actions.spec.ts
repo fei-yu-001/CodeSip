@@ -51,7 +51,7 @@ async function openNote(page: Page) {
   );
 }
 async function setupEdit(page: Page) {
-  await reader(page).getByRole('button', { name: '选段问阅读助手' }).click();
+  await reader(page).getByRole('button', { name: '阅读助手 选段提问', exact: true }).click();
   await chat(page).getByRole('button', { name: '阅读助手 API 设置' }).click();
   await chat(page)
     .getByRole('textbox', { name: 'API 地址', exact: true })
@@ -107,11 +107,11 @@ for (const width of [373, 412, 1440]) {
     test.skip((width === 1440) !== (info.project.name === 'desktop'));
     await page.setViewportSize({ width, height: 915 });
     await openNote(page);
-    await reader(page).getByRole('button', { name: '添加笔记批注' }).click();
+    await reader(page).getByRole('button', { name: '批注', exact: true }).click();
     await page.getByRole('textbox', { name: '批注内容' }).fill('跳回首段');
     await page.getByRole('button', { name: '保存批注', exact: true }).click();
     await reader(page).locator('.annotation-pill').click();
-    await page.getByRole('button', { name: '跳转到原文', exact: true }).click();
+    await page.getByRole('button', { name: '定位 跳转到原文', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '编辑批注', exact: true })).toBeHidden();
     await expect
       .poll(() =>
@@ -120,7 +120,7 @@ for (const width of [373, 412, 1440]) {
           .evaluate((node) => node.scrollTop),
       )
       .toBeLessThan(80);
-    await reader(page).getByRole('button', { name: '查看批注列表' }).click();
+    await reader(page).getByRole('button', { name: '批注列表', exact: true }).click();
     await page.getByRole('button', { name: '跳转到第 1 行' }).click();
     await expect(page.getByRole('dialog', { name: '批注列表', exact: true })).toBeHidden();
     await setupEdit(page);
@@ -198,10 +198,10 @@ test('code annotation jump restores its line without affecting the other file', 
 }) => {
   await page.goto(`/#notes/${libraryId}?file=source.ts&line=70`);
   await expect(reader(page).locator('.cm-editor')).toBeVisible();
-  await reader(page).getByRole('button', { name: '添加标注' }).click();
+  await reader(page).getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('代码第七十行');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
-  await reader(page).getByRole('button', { name: '查看批注列表' }).click();
+  await reader(page).getByRole('button', { name: '批注列表', exact: true }).click();
   const search = page.getByLabel('筛选批注');
   await search.fill('L71');
   await expect(page.getByText('没有匹配的批注')).toBeVisible();
@@ -216,7 +216,7 @@ test('code annotation jump restores its line without affecting the other file', 
       node.scrollTop = 0;
     });
   await reader(page).locator('.annotation-pill').click();
-  await page.getByRole('button', { name: '跳转到原文', exact: true }).click();
+  await page.getByRole('button', { name: '定位 跳转到原文', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '编辑批注', exact: true })).toBeHidden();
   await expect
     .poll(() =>

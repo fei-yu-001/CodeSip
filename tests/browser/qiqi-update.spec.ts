@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
   });
   baseVersion = (await reset.json()).baseVersion;
   await page.goto('/#notes');
-  await expect(page.getByRole('button', { name: '打开阅读助手' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(?:打开)?阅读助手$/ })).toBeVisible();
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
 });
 test.afterEach(async ({ request }) => {
@@ -40,7 +40,7 @@ test('closed API settings allow updates while an unsent chat draft remains prote
 }) => {
   await expect.poll(() => canReload(page)).toBe(true);
   for (const dismiss of ['button', 'escape', 'back']) {
-    await page.getByRole('button', { name: '打开阅读助手' }).click();
+    await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
     await expect(chat(page)).toBeVisible();
     await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeTruthy();
     await chat(page).getByRole('button', { name: '阅读助手 API 设置' }).click();
@@ -60,7 +60,7 @@ test('closed API settings allow updates while an unsent chat draft remains prote
     await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
     await expect.poll(() => canReload(page)).toBe(true);
   }
-  await page.getByRole('button', { name: '打开阅读助手' }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('更新前还没有发出去的问题');
   const closeDraft = chat(page).getByRole('button', { name: '关闭阅读助手' });
   if (await closeDraft.isVisible()) await closeDraft.click();
@@ -82,7 +82,7 @@ test('closed API settings allow updates while an unsent chat draft remains prote
   expect(await version(page)).toBe(baseVersion);
   await page.getByRole('button', { name: '稍后处理' }).click();
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
-  await page.getByRole('button', { name: '打开阅读助手' }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   await expect(chat(page).getByRole('textbox', { name: '给阅读助手的消息' })).toHaveValue(
     '更新前还没有发出去的问题',
   );
@@ -96,5 +96,5 @@ test('closed API settings allow updates while an unsent chat draft remains prote
   await expect(page.getByRole('dialog', { name: '新版已准备好' })).toBeVisible();
   await page.getByRole('button', { name: '重载更新', exact: true }).click();
   await expect.poll(() => version(page)).toBe(updatedVersion);
-  await expect(page.getByRole('button', { name: '打开阅读助手' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(?:打开)?阅读助手$/ })).toBeVisible();
 });

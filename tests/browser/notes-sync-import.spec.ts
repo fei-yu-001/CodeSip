@@ -84,7 +84,7 @@ async function remoteNote(page: Page, name: string, text: string): Promise<Libra
 async function synchronize(page: Page) {
   await closeReaderTools(page);
   await (await readerControl(page, '同步')).click();
-  await expect(page.getByRole('button', { name: '正在同步', exact: true })).toHaveCount(0, {
+  await expect(page.getByRole('button', { name: '同步中', exact: true })).toHaveCount(0, {
     timeout: 30000,
   });
   await closeReaderTools(page);

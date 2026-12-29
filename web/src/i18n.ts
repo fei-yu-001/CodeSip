@@ -30,6 +30,9 @@ export interface UiCopy {
   connect: string;
   sync: string;
   syncing: string;
+  syncTitle: string;
+  accountLabel: string;
+  logoutLabel: string;
   lanFull: string;
   lanShort: string;
   importNotes: string;
@@ -69,6 +72,9 @@ export const UI_COPY: Record<AppLang, UiCopy> = {
     connect: storeEdition ? '' : '连接',
     sync: storeEdition ? '' : '同步',
     syncing: storeEdition ? '' : '同步中',
+    syncTitle: storeEdition ? '' : '同步云端更新和本机修改',
+    accountLabel: storeEdition ? '' : '账号与退出',
+    logoutLabel: storeEdition ? '' : '退出登录',
     lanFull: storeEdition ? '' : '局域网同步',
     lanShort: storeEdition ? '' : '局域网',
     importNotes: '导入笔记',
@@ -111,6 +117,9 @@ export const UI_COPY: Record<AppLang, UiCopy> = {
     connect: storeEdition ? '' : 'Connect',
     sync: storeEdition ? '' : 'Sync',
     syncing: storeEdition ? '' : 'Syncing',
+    syncTitle: storeEdition ? '' : 'Sync cloud updates and local changes',
+    accountLabel: storeEdition ? '' : 'Account & Sign Out',
+    logoutLabel: storeEdition ? '' : 'Sign out',
     lanFull: storeEdition ? '' : 'LAN Sync',
     lanShort: storeEdition ? '' : 'LAN',
     importNotes: 'Import Notes',

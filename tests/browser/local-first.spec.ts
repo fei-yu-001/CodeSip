@@ -46,7 +46,7 @@ async function sync(page: Page) {
   await closeReaderTools(page);
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   await (await readerControl(page, '同步')).click();
-  await expect(page.getByRole('button', { name: '正在同步', exact: true })).toHaveCount(0, {
+  await expect(page.getByRole('button', { name: '同步中', exact: true })).toHaveCount(0, {
     timeout: 30000,
   });
   await closeReaderTools(page);
@@ -63,7 +63,7 @@ test('cached startup and navigation issue no data requests; edits in a closed do
   await expect(page.getByRole('heading', { name: '本机 A', exact: true })).toBeVisible();
   await sync(page);
   await expect(page.locator('.toast')).toContainText('同步完成');
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('尚未上传的批注');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
@@ -174,7 +174,7 @@ test('explicit reads and sync work when the WebView reports offline but requests
   });
   const library = await fixture(page);
   expect(await page.evaluate(() => navigator.onLine)).toBe(false);
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('联网提示不准确时仍可同步');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();

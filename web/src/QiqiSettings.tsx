@@ -393,11 +393,11 @@ export default function QiqiSettings({
               <button
                 type="button"
                 className="qiqi-inline-action"
-                aria-label="上传角色设定文件"
                 onClick={() => personaInput.current?.click()}
               >
                 <Upload size={13} aria-hidden="true" />
                 <span>上传 TXT / MD</span>
+                <span className="sr-only"> 角色设定文件</span>
               </button>
               <input
                 ref={personaInput}

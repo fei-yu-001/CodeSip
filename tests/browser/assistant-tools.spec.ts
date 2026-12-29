@@ -71,7 +71,7 @@ test('reading tools resolve links and preview, save and undo annotations and sum
     ),
   });
   await page.getByRole('button', { name: '导入并开始阅读' }).click();
-  await page.getByRole('button', { name: '选段问阅读助手' }).click();
+  await page.getByRole('button', { name: '阅读助手 选段提问', exact: true }).click();
   const chat = page.getByRole('dialog', { name: '阅读助手', exact: true });
   const ask = async (question: string) => {
     await chat.getByLabel('给阅读助手的消息').fill(question);

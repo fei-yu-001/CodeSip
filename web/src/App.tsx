@@ -1002,8 +1002,8 @@ export default function App() {
             </span>
           </button>
           {!storeEdition && (
-            <button aria-label="打开阅读助手" aria-haspopup="dialog" onClick={openQiqi}>
-              <MessageCircle size={19} />
+            <button aria-haspopup="dialog" onClick={openQiqi}>
+              <MessageCircle size={19} aria-hidden="true" />
               {t.assistant}
             </button>
           )}
@@ -1019,11 +1019,11 @@ export default function App() {
             {!storeEdition && (
               <button
                 className="icon-button"
-                aria-label="退出登录"
-                title="管理账号与退出"
+                aria-label={t.logoutLabel}
+                title={t.accountLabel}
                 onClick={() => setModal('account')}
               >
-                <LogOut size={16} />
+                <LogOut size={16} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -1036,14 +1036,14 @@ export default function App() {
               <button
                 type="button"
                 className="brand-settings-trigger"
-                aria-label="打开系统设置"
-                title="系统设置"
+                title={t.settingsTitle}
                 onClick={() => setModal('settings')}
               >
-                <span className="mobile-brand">
+                <span className="mobile-brand" aria-hidden="true">
                   <img src="/icon.svg" alt="" />
                 </span>
                 <span className="brand-settings-name">CodeSip</span>
+                <span className="sr-only"> {t.settingsTitle}</span>
               </button>
             ) : (
               <>
@@ -1062,28 +1062,26 @@ export default function App() {
             {!storeEdition && route.id && (
               <button
                 className="icon-button qiqi-launcher"
-                aria-label="打开阅读助手"
                 aria-haspopup="dialog"
                 onClick={openQiqi}
               >
-                <MessageCircle size={18} />
+                <MessageCircle size={18} aria-hidden="true" />
                 <span>{t.assistant}</span>
               </button>
             )}
             {!storeEdition && offline && (
               <span className="offline-label">
-                <WifiOff size={14} /> 离线
+                <WifiOff size={14} aria-hidden="true" /> 离线
               </span>
             )}
             {!storeEdition && !localMode && (
               <button
                 className="icon-button sync-button"
-                aria-label={isRefreshing ? '正在同步' : '同步'}
-                title={isRefreshing ? syncProgress : '同步云端更新和本机修改'}
+                title={isRefreshing ? syncProgress : t.syncTitle}
                 disabled={!!progress || isRefreshing}
                 onClick={() => void synchronize()}
               >
-                <RefreshCw size={17} className={isRefreshing ? 'spin-icon' : ''} />
+                <RefreshCw size={17} className={isRefreshing ? 'spin-icon' : ''} aria-hidden="true" />
                 <span>{isRefreshing ? t.syncing : t.sync}</span>
               </button>
             )}
@@ -1092,7 +1090,7 @@ export default function App() {
                 className={
                   localMode ? 'icon-button user-profile-btn local-space-btn' : 'icon-button user-profile-btn'
                 }
-                aria-label="账号与退出"
+                aria-label={localMode ? undefined : t.accountLabel}
                 title={`当前空间：${localMode ? '本机' : user.username} (点击管理)`}
                 onClick={() => setModal('account')}
               >
@@ -1100,6 +1098,7 @@ export default function App() {
                   <>
                     <Cloud size={17} aria-hidden="true" />
                     <span>{t.connect}</span>
+                    <span className="sr-only"> {t.accountLabel}</span>
                   </>
                 ) : (
                   <div className="avatar-mini">
@@ -1111,8 +1110,8 @@ export default function App() {
             <button
               type="button"
               className="icon-button settings-trigger-btn"
-              aria-label="系统设置"
-              title="系统设置"
+              aria-label={t.settingsTitle}
+              title={t.settingsTitle}
               onClick={() => setModal('settings')}
             >
               <Settings size={17} aria-hidden="true" />
@@ -1169,7 +1168,7 @@ export default function App() {
                   {!storeEdition && route.kind === 'notes' && (
                     <button
                       className="button secondary"
-                      aria-label="局域网同步"
+                      aria-label={t.lanFull}
                       onClick={() => setModal('lan')}
                     >
                       <Wifi size={15} aria-hidden="true" />
@@ -1179,7 +1178,7 @@ export default function App() {
                   )}
                   <button
                     className={`button ${localMode || storeEdition || route.kind === 'code' ? 'primary' : 'secondary'}`}
-                    aria-label={route.kind === 'code' ? '导入项目' : '导入笔记'}
+                    aria-label={route.kind === 'code' ? t.importCode : t.importNotes}
                     disabled={!localMode && offline}
                     onClick={() => {
                       openImport();
@@ -1616,9 +1615,6 @@ export default function App() {
                   <Layers3 size={17} />
                 </button>
                 <button
-                  aria-label={
-                    progress || (offlineSaved ? '已保存离线' : localMode ? '本机存储' : '保存离线')
-                  }
                   title={
                     localMode
                       ? '资料库保存在本机'
@@ -1631,11 +1627,11 @@ export default function App() {
                   onClick={() => void saveOffline()}
                 >
                   {progress ? (
-                    <LoaderCircle className="spin" size={15} />
+                    <LoaderCircle className="spin" size={15} aria-hidden="true" />
                   ) : offlineSaved ? (
-                    <Check size={15} />
+                    <Check size={15} aria-hidden="true" />
                   ) : (
-                    <ArrowDownToLine size={15} />
+                    <ArrowDownToLine size={15} aria-hidden="true" />
                   )}
                   <span>
                     {progress ||
@@ -1779,7 +1775,7 @@ export default function App() {
           onClick={() => setFocused(false)}
           aria-label="退出专注阅读"
         >
-          <Minimize2 size={17} />
+          <Minimize2 size={17} aria-hidden="true" />
           <span>退出专注</span>
         </button>
       )}
@@ -1791,7 +1787,7 @@ export default function App() {
             setRouteTo('notes');
           }}
         >
-          <BookOpen size={20} />
+          <BookOpen size={20} aria-hidden="true" />
           {t.notesShort}
         </button>
         <button
@@ -1801,17 +1797,16 @@ export default function App() {
             setRouteTo('code');
           }}
         >
-          <Code2 size={20} />
+          <Code2 size={20} aria-hidden="true" />
           {t.codeShort}
         </button>
         {!storeEdition && (
           <button
             className={qiqiHomeOpen ? 'active' : ''}
-            aria-label="打开阅读助手"
             aria-haspopup="dialog"
             onClick={openQiqi}
           >
-            <MessageCircle size={20} />
+            <MessageCircle size={20} aria-hidden="true" />
             {t.assistant}
           </button>
         )}

@@ -117,17 +117,16 @@ export function ExpandedAnnotation({
         <button
           type="button"
           className="button secondary"
-          aria-label="编辑"
           onClick={() => workspace.openEditor(annotation.id)}
         >
-          <Pencil size={13} />
+          <Pencil size={13} aria-hidden="true" />
           <span>编辑</span>
         </button>
         {!storeEdition && (
           <button
             type="button"
             className="button secondary qiqi-ask"
-            aria-label="问阅读助手"
+            title="问阅读助手"
             onClick={() =>
               actions.ask({
                 line: annotation.line,
@@ -136,7 +135,7 @@ export function ExpandedAnnotation({
               })
             }
           >
-            <MessageCircle size={13} />
+            <MessageCircle size={13} aria-hidden="true" />
             <span>问助手</span>
           </button>
         )}
@@ -144,14 +143,15 @@ export function ExpandedAnnotation({
           <button
             type="button"
             className="button secondary"
-            aria-label="跳转到原文"
+            title="跳转到原文"
             onClick={() => {
               workspace.closeExpanded();
               jumpTo(annotation.line);
             }}
           >
-            <ArrowDownToLine size={13} />
+            <ArrowDownToLine size={13} aria-hidden="true" />
             <span>定位</span>
+            <span className="sr-only">跳转到原文</span>
           </button>
         )}
         <button
@@ -160,7 +160,7 @@ export function ExpandedAnnotation({
           aria-label="删除批注"
           onClick={() => actions.remove(annotation)}
         >
-          <Trash2 size={13} />
+          <Trash2 size={13} aria-hidden="true" />
           <span>删除</span>
         </button>
       </div>
@@ -188,7 +188,6 @@ export function AnnotationStrip({ item, actions }: { item: StripItem; actions: S
               ? `annotation-pill status-${annotation.syncStatus || 'synced'}`
               : 'reader-explanation-pin'
           }
-          aria-label={explanation ? `查看第 ${item.line} 行阅读助手解释` : undefined}
           aria-expanded={expanded}
           title={`L${item.line} · ${item.summary.slice(0, 80)}`}
           onClick={() => workspace.toggle(item.key)}
@@ -198,6 +197,7 @@ export function AnnotationStrip({ item, actions }: { item: StripItem; actions: S
           </span>
           <strong>L{item.line}</strong>
           <span className="annotation-strip-text">{item.summary}</span>
+          {explanation && <span className="sr-only">查看第 {item.line} 行阅读助手解释</span>}
           {annotation && (
             <span
               className={`annotation-strip-state state-${annotation.syncStatus || 'synced'}`}

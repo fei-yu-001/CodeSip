@@ -368,9 +368,9 @@ export default function App() {
             type="button"
             className="brand"
             onClick={() => navigate('/overview')}
-            aria-label="回到概览"
+            title="回到概览"
           >
-            <span className="brand-mark">
+            <span className="brand-mark" aria-hidden="true">
               <BrandBookGlyph />
             </span>
             <span className="brand-copy">
@@ -379,17 +379,17 @@ export default function App() {
                 {dataPlane ? 'Web 控制台' : '官方控制面'} · {capabilities.version}
               </span>
             </span>
+            <span className="sr-only"> 回到概览</span>
           </button>
 
           <button
             type="button"
             className="search-trigger"
             onClick={() => setPaletteOpen(true)}
-            aria-label="搜索笔记与命令"
           >
-            <Search size={14} />
-            <span className="search-kbd">
-              <Command size={11} />K
+            <Search size={14} aria-hidden="true" />
+            <span className="search-kbd" aria-hidden="true">
+              <Command size={11} aria-hidden="true" />K
             </span>
             <span className="search-placeholder">搜索笔记、命令…</span>
           </button>
