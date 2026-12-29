@@ -1,7 +1,6 @@
 package io.github.feiyu001.codesip;
 
 import android.util.Base64;
-import android.webkit.JavascriptInterface;
 
 import org.json.JSONArray;
 
@@ -38,12 +37,10 @@ final class StorageBridge {
     return name != null && name.matches(NAME) && !name.contains("..") && !name.endsWith(".tmp");
   }
 
-  @JavascriptInterface
   public int version() {
     return allowed() ? 1 : 0;
   }
 
-  @JavascriptInterface
   public String read(String name) {
     if (!allowed() || !validStorageName(name) || !name.endsWith(".json")) return "";
     try {
@@ -56,7 +53,6 @@ final class StorageBridge {
     }
   }
 
-  @JavascriptInterface
   public boolean write(String name, String value) {
     if (!allowed() || !validStorageName(name) || !name.endsWith(".json")) return false;
     if (value == null || value.isEmpty() || value.length() > MAX_CHARS) return false;
@@ -80,7 +76,6 @@ final class StorageBridge {
     }
   }
 
-  @JavascriptInterface
   public boolean remove(String name) {
     if (!allowed() || !validStorageName(name)) return false;
     File target = new File(root, name);
@@ -88,7 +83,6 @@ final class StorageBridge {
     return target.delete();
   }
 
-  @JavascriptInterface
   public String list() {
     if (!allowed()) return "[]";
     JSONArray names = new JSONArray();
@@ -109,7 +103,6 @@ final class StorageBridge {
     return offset < total || (offset == 0 && total == 0);
   }
 
-  @JavascriptInterface
   public boolean writeBlob(String name, int offset, int total, String encoded) {
     if (!validChunk(name, offset, total)) return false;
     if (encoded == null || encoded.length() > CHUNK * 4 / 3) return false;
@@ -139,7 +132,6 @@ final class StorageBridge {
     }
   }
 
-  @JavascriptInterface
   public String readBlob(String name, int offset, int total) {
     if (!validChunk(name, offset, total)) return "";
     File target = new File(root, name);
@@ -166,7 +158,6 @@ final class StorageBridge {
     }
   }
 
-  @JavascriptInterface
   public String listBlobs(String scope) {
     if (!allowed() || scope == null || !scope.matches(SCOPE)) return "[]";
     JSONArray names = new JSONArray();

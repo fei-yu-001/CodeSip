@@ -3,101 +3,141 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createNativeQiqiFetch } from '../web/src/qiqiNative';
 
-// Executes the Android WebView shim against native doubles and wires the result
-// into the real web-side native fetch. Java compilation checks the native side;
-// this suite covers the bridge shape the packaged reader actually calls.
+// Executes the Android WebView shim against native doubles for the origin-scoped
+// WebMessageListener + onJsPrompt transport and wires the result into the real
+// web-side native fetch. Gradle builds & JUnit check the Java side; this suite
+// covers the bridge shape the packaged reader actually calls.
 const source = readFileSync(
   new URL('../android/app/src/main/assets/bridge/native-bridge.js', import.meta.url),
   'utf8',
 );
 const ORIGIN = 'https://codesip-local.invalid';
+const PREFIX = '__codesip_bridge_v1__';
 
 type Listener = (event: Record<string, unknown>) => void;
 
-function createPage(origin = ORIGIN, top: unknown = 'self', reader = false) {
+function createPage(
+  origin = ORIGIN,
+  top: unknown = 'self',
+  reader = false,
+  options: { withMessageListener?: boolean; document?: Record<string, unknown> } = {},
+) {
   const calls: Record<string, unknown> = {};
-  const saved: Record<string, unknown>[] = [];
+  const messages: Array<{ op: string; args: unknown[] }> = [];
   const listeners: Listener[] = [];
-  const nativeStorage = {
-    version: () => 1,
-    read: (name: string) => `value:${name}`,
-    write: (name: string, value: string) => {
-      calls.storageWrite = [name, value];
-      return true;
-    },
-    remove: () => true,
-    list: () => '["a.json"]',
-    listBlobs: () => '["b"]',
-    writeBlob: () => true,
-    readBlob: () => 'empty',
-  };
-  const nativeFiles = {
-    version: () => 1,
-    events: () => true,
-    snapshot: () => '{"error":"","loading":false,"file":{"id":"1","name":"a.md","size":2}}',
-    read: () => 'aGk=',
-    pendingImport: () => (reader ? '' : '{"id":"1","name":"a.md","size":2}'),
-    acknowledgeImport: () => true,
-    openLibrary: () => true,
-    share: () => true,
-    shareText: () => true,
-    shareStatus: () => 'shown',
-    saveText: (name: string, data: string) => {
+  const requests: Record<string, unknown>[] = [];
+  let nextStart = 'ok';
+  const lanRequests: Record<string, unknown>[] = [];
+  let nextLanResult = 'ok';
+
+  const ops: Record<string, (...args: any[]) => unknown> = {
+    'files.version': () => 1,
+    'files.events': () => true,
+    'files.snapshot': () => '{"error":"","loading":false,"file":{"id":"1","name":"a.md","size":2}}',
+    'files.read': () => 'aGk=',
+    'files.pendingImport': () => (reader ? '' : '{"id":"1","name":"a.md","size":2}'),
+    'files.acknowledgeImport': () => true,
+    'files.openLibrary': () => true,
+    'files.share': () => true,
+    'files.shareText': () => true,
+    'files.shareStatus': () => 'shown',
+    'files.saveText': (name: string, data: string) => {
       calls.saved = [name, data];
       return true;
     },
-    close: () => false,
+    'files.close': () => false,
   };
-  const requests: Record<string, unknown>[] = [];
-  let nextStart = 'ok';
-  const nativeQiqi = {
-    version: () => 1,
-    start: (raw: string) => {
-      requests.push(JSON.parse(raw));
-      return nextStart;
-    },
-    cancel: (id: string) => {
-      calls.cancelled = id;
+
+  if (!reader) {
+    Object.assign(ops, {
+      'storage.version': () => 1,
+      'storage.read': (name: string) => `value:${name}`,
+      'storage.write': (name: string, value: string) => {
+        calls.storageWrite = [name, value];
+        return true;
+      },
+      'storage.remove': () => true,
+      'storage.list': () => '["a.json"]',
+      'storage.listBlobs': () => '["b"]',
+      'storage.writeBlob': () => true,
+      'storage.readBlob': () => 'empty',
+      'qiqi.version': () => 1,
+      'qiqi.start': (raw: string) => {
+        requests.push(JSON.parse(raw));
+        return nextStart;
+      },
+      'qiqi.cancel': (id: string) => {
+        calls.cancelled = id;
+        return null;
+      },
+      'lan.version': () => 1,
+      'lan.pair': (raw: string) => {
+        calls.paired = JSON.parse(raw);
+        return true;
+      },
+      'lan.unpair': () => {
+        calls.unpaired = true;
+        return null;
+      },
+      'lan.cancelAll': () => {
+        calls.lanCancelled = true;
+        return null;
+      },
+      'lan.request': (raw: string) => {
+        lanRequests.push(JSON.parse(raw));
+        return nextLanResult;
+      },
+      'ui.setTheme': (theme: string) => {
+        calls.themes = [...((calls.themes as string[]) ?? []), theme];
+        return null;
+      },
+    });
+  }
+
+  const prompt = (message: unknown): string | null => {
+    if (typeof message !== 'string' || !message.startsWith(PREFIX)) return null;
+    try {
+      const { op, args } = JSON.parse(message.slice(PREFIX.length)) as {
+        op: string;
+        args?: unknown[];
+      };
+      const handler = ops[op];
+      if (!handler) return JSON.stringify({ ok: false });
+      return JSON.stringify({ ok: true, value: handler(...(args ?? [])) });
+    } catch {
+      return JSON.stringify({ ok: false });
+    }
+  };
+
+  const messagePort = {
+    postMessage: (raw: string) => {
+      const parsed = JSON.parse(raw) as { op: string; args?: unknown[] };
+      messages.push({ op: parsed.op, args: parsed.args ?? [] });
+      const handler = ops[parsed.op];
+      if (handler) handler(...(parsed.args ?? []));
     },
   };
-  const lanRequests: Record<string, unknown>[] = [];
-  let nextLanResult = 'ok';
-  const nativeLan = {
-    version: () => 1,
-    pair: (raw: string) => {
-      calls.paired = JSON.parse(raw);
-      return true;
-    },
-    unpair: () => {
-      calls.unpaired = true;
-    },
-    cancelAll: () => {
-      calls.lanCancelled = true;
-    },
-    request: (raw: string) => {
-      lanRequests.push(JSON.parse(raw));
-      return nextLanResult;
-    },
-  };
-  const document = {
+
+  const document = options.document ?? {
     addEventListener: (type: string, listener: Listener) => {
       if (type === 'click') listeners.push(listener);
     },
   };
-  const window: Record<string, unknown> = reader
-    ? { CodeSipNativeFiles: nativeFiles }
-    : {
-        CodeSipNativeStorage: nativeStorage,
-        CodeSipNativeFiles: nativeFiles,
-        CodeSipNativeQiqi: nativeQiqi,
-        CodeSipNativeLan: nativeLan,
-      };
+  const window: Record<string, unknown> = { prompt };
+  if (options.withMessageListener !== false) {
+    window.CodeSipNativeMessage = messagePort;
+  }
   window.top = top === 'self' ? window : top;
+  const location = {
+    origin,
+    pathname: reader ? '/local-reader.html' : '/index.html',
+  };
   const run = new Function('window', 'location', 'document', source);
-  run(window, { origin }, document);
+  run(window, location, document);
   return {
     window: window as unknown as Record<string, any>,
     calls,
+    messages,
     requests,
     lanRequests,
     listeners,
@@ -110,19 +150,30 @@ function createPage(origin = ORIGIN, top: unknown = 'self', reader = false) {
   };
 }
 
-test('android shim exposes bridges only to the packaged top-level page', () => {
+test('android shim exposes bridges only to the packaged top-level page and never uses addJavascriptInterface globals', () => {
+  assert.equal(source.includes('CodeSipNativeStorage'), false);
+  assert.equal(source.includes('CodeSipNativeFiles'), false);
+  assert.equal(source.includes('CodeSipNativeQiqi'), false);
+  assert.equal(source.includes('CodeSipNativeLan'), false);
+  assert.equal(source.includes('CodeSipNativeUi'), false);
+
   const packaged = createPage();
   assert.equal(packaged.window.CodeSipStorage.version(), 1);
   assert.equal(packaged.window.CodeSipFiles.version(), 1);
   assert.equal(packaged.window.CodeSipQiqi.version(), 1);
   assert.equal(packaged.window.CodeSipLan.version(), 1);
+
   const foreign = createPage('https://example.com');
   assert.equal(foreign.window.CodeSipStorage, undefined);
+  assert.equal(foreign.window.CodeSipFiles, undefined);
   assert.equal(foreign.window.CodeSipQiqi, undefined);
   assert.equal(foreign.window.CodeSipLan, undefined);
+
   const frame = createPage(ORIGIN, {});
+  assert.equal(frame.window.CodeSipStorage, undefined);
   assert.equal(frame.window.CodeSipFiles, undefined);
   assert.equal(frame.window.CodeSipQiqi, undefined);
+  assert.equal(frame.window.CodeSipLan, undefined);
 });
 
 test('android reader page only receives the files bridge', () => {
@@ -151,7 +202,7 @@ test('android storage and files shims keep the web bridge contract', () => {
 });
 
 test('android qiqi shim streams native events into the web native fetch', async () => {
-  const { window, requests, calls } = createPage();
+  const { window, requests, calls, messages } = createPage();
   const fetchNative = createNativeQiqiFetch(window.CodeSipQiqi);
   const pending = fetchNative('https://api.example/v1/chat/completions', {
     method: 'POST',
@@ -177,6 +228,7 @@ test('android qiqi shim streams native events into the web native fetch', async 
   window.__codesipQiqiEvent(JSON.stringify({ id, type: 'data', data: 'eA==' }));
   assert.equal(window.CodeSipQiqi.cancel('other'), undefined);
   assert.equal(calls.cancelled, 'other');
+  assert.deepEqual(messages[messages.length - 1], { op: 'qiqi.cancel', args: ['other'] });
 });
 
 test('android qiqi shim releases rejected and cancelled requests', async () => {
@@ -203,7 +255,7 @@ test('android qiqi shim releases rejected and cancelled requests', async () => {
 });
 
 test('android lan shim pairs, streams events and clears on unpair', () => {
-  const { window, calls, lanRequests } = createPage();
+  const { window, calls, lanRequests, messages } = createPage();
   assert.equal(
     window.CodeSipLan.pair('{"host":"192.168.1.20","port":4319,"token":"csl_abcdefghijklmnop","pairingId":"p1"}'),
     true,
@@ -229,6 +281,10 @@ test('android lan shim pairs, streams events and clears on unpair', () => {
   assert.equal(calls.unpaired, true);
   window.CodeSipLan.cancelAll();
   assert.equal(calls.lanCancelled, true);
+  assert.deepEqual(messages.slice(-2), [
+    { op: 'lan.unpair', args: [] },
+    { op: 'lan.cancelAll', args: [] },
+  ]);
 });
 
 test('android lan shim rejects native failures without keeping callbacks', () => {
@@ -245,6 +301,20 @@ test('android lan shim rejects native failures without keeping callbacks', () =>
   window.__codesipLanEvent(JSON.stringify({ id: 'lan-2', type: 'error', code: 'timeout' }));
   assert.equal(received.length, 0);
   assert.equal(window.CodeSipLan.request('not json', () => {}), 'unavailable');
+});
+
+test('android shim gracefully falls back to origin-verified prompt when WebMessageListener is unavailable', () => {
+  const { window, calls, messages } = createPage(ORIGIN, 'self', false, {
+    withMessageListener: false,
+  });
+  assert.equal(window.CodeSipNativeMessage, undefined);
+  window.CodeSipQiqi.cancel('old-webview');
+  window.CodeSipLan.unpair();
+  window.CodeSipLan.cancelAll();
+  assert.equal(messages.length, 0);
+  assert.equal(calls.cancelled, 'old-webview');
+  assert.equal(calls.unpaired, true);
+  assert.equal(calls.lanCancelled, true);
 });
 
 test('android shim routes blob download anchors to the native save picker', async () => {
@@ -363,39 +433,26 @@ test('android shim syncs document data-theme to native system bars on trusted or
   } as unknown as typeof MutationObserver;
   try {
     let currentTheme: string | null = 'warm-slate';
-    const calls: string[] = [];
     const doc = {
       documentElement: {
         getAttribute: (name: string) => (name === 'data-theme' ? currentTheme : null),
       },
       addEventListener: () => {},
     };
-    const nativeUi = { setTheme: (theme: string) => calls.push(theme) };
-    const trusted: Record<string, unknown> = { CodeSipNativeUi: nativeUi };
-    trusted.top = trusted;
-    new Function('window', 'location', 'document', source)(trusted, { origin: ORIGIN }, doc);
-    assert.deepEqual(calls, ['warm-slate']);
+    const trusted = createPage(ORIGIN, 'self', false, { document: doc });
+    assert.deepEqual(trusted.calls.themes, ['warm-slate']);
     assert.deepEqual(observedOptions?.attributeFilter, ['data-theme']);
 
     currentTheme = 'sepia-parchment';
     observerCallback?.();
-    assert.deepEqual(calls, ['warm-slate', 'sepia-parchment']);
+    assert.deepEqual(trusted.calls.themes, ['warm-slate', 'sepia-parchment']);
 
     currentTheme = null;
     observerCallback?.();
-    assert.deepEqual(calls, ['warm-slate', 'sepia-parchment', 'paper-light']);
+    assert.deepEqual(trusted.calls.themes, ['warm-slate', 'sepia-parchment', 'paper-light']);
 
-    const foreignCalls: string[] = [];
-    const foreign: Record<string, unknown> = {
-      CodeSipNativeUi: { setTheme: (theme: string) => foreignCalls.push(theme) },
-    };
-    foreign.top = foreign;
-    new Function('window', 'location', 'document', source)(
-      foreign,
-      { origin: 'https://example.com' },
-      doc,
-    );
-    assert.deepEqual(foreignCalls, []);
+    const foreign = createPage('https://example.com', 'self', false, { document: doc });
+    assert.equal(foreign.calls.themes, undefined);
   } finally {
     globalThis.MutationObserver = previousObserver;
   }
@@ -414,19 +471,30 @@ test('android shim intercepts detached anchor click for blob downloads', async (
       nativeClicks++;
     }
   }
+  const prompt = (message: unknown): string | null => {
+    if (typeof message !== 'string' || !message.startsWith(PREFIX)) return null;
+    const { op, args } = JSON.parse(message.slice(PREFIX.length)) as {
+      op: string;
+      args?: string[];
+    };
+    if (op === 'files.version') return JSON.stringify({ ok: true, value: 1 });
+    if (op === 'files.saveText' && args) {
+      saved.push([args[0], args[1]]);
+      return JSON.stringify({ ok: true, value: true });
+    }
+    return JSON.stringify({ ok: false });
+  };
   const win: Record<string, unknown> = {
     HTMLAnchorElement: FakeAnchor,
-    CodeSipNativeFiles: {
-      version: () => 1,
-      saveText: (name: string, data: string) => {
-        saved.push([name, data]);
-        return true;
-      },
-    },
+    prompt,
   };
   win.top = win;
   const doc = { addEventListener: () => {} };
-  new Function('window', 'location', 'document', source)(win, { origin: ORIGIN }, doc);
+  new Function('window', 'location', 'document', source)(
+    win,
+    { origin: ORIGIN, pathname: '/index.html' },
+    doc,
+  );
   const previousFetch = globalThis.fetch;
   globalThis.fetch = (async () => ({
     arrayBuffer: async () => new TextEncoder().encode('# 备份').buffer,
