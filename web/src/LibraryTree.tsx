@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
   FileCode2,
@@ -43,18 +43,7 @@ export function makeTree(paths: string[]): TreeNode[] {
   sort(root);
   return root;
 }
-export function Tree({
-  nodes,
-  active,
-  onOpen,
-  onDelete,
-  onImport,
-  importDisabled,
-  deleteDisabled,
-  depth = 0,
-  reveal = false,
-  locate = 0,
-}: {
+export interface TreeProps {
   nodes: TreeNode[];
   active?: string;
   onOpen: (s: string) => void;
@@ -65,7 +54,19 @@ export function Tree({
   depth?: number;
   reveal?: boolean;
   locate?: number;
-}) {
+}
+export const Tree = memo(function Tree({
+  nodes,
+  active,
+  onOpen,
+  onDelete,
+  onImport,
+  importDisabled,
+  deleteDisabled,
+  depth = 0,
+  reveal = false,
+  locate = 0,
+}: TreeProps) {
   const current = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (locate && current.current) {
@@ -123,7 +124,7 @@ export function Tree({
       )}
     </>
   );
-}
+});
 
 function TreeFolder({
   node,
@@ -136,7 +137,7 @@ function TreeFolder({
   depth = 0,
   reveal = false,
   locate = 0,
-}: Omit<Parameters<typeof Tree>[0], 'nodes'> & { node: TreeNode }) {
+}: Omit<TreeProps, 'nodes'> & { node: TreeNode }) {
   const containsActive = !!active?.startsWith(node.path + '/');
   const [open, setOpen] = useState(containsActive);
   useEffect(() => {

@@ -657,6 +657,15 @@ export default function App() {
     }));
     setModal('import');
   }
+  const latestOpenImport = useRef(openImport);
+  latestOpenImport.current = openImport;
+  const reimport = useCallback(() => latestOpenImport.current(), []);
+  const handleTreeImport = useCallback((directory: string) => latestOpenImport.current(directory), []);
+  const retryProject = useCallback(() => void latestLoadManifest.current(), []);
+  const openConnectModal = useCallback(() => {
+    setToken('');
+    setModal('connect');
+  }, []);
   useNativeImport(
     user,
     !boot &&
@@ -835,6 +844,12 @@ export default function App() {
     setShowTree(false);
     setModal('delete');
   };
+  const latestDeleteHandler = useRef<(path: string) => void>(() => {});
+  latestDeleteHandler.current = (path: string) => {
+    const file = manifest?.files.find((entry) => entry.path === path);
+    if (manifest && file) requestDelete(manifest.library, file);
+  };
+  const handleTreeDelete = useCallback((path: string) => latestDeleteHandler.current(path), []);
   async function removeSelected() {
     if (!user || !deleteTarget || busy || isRefreshing || progress) return;
     const target = deleteTarget;
@@ -1454,7 +1469,7 @@ export default function App() {
                   active={route.file}
                   locate={locateFile}
                   onOpen={openFile}
-                  onImport={(directory) => openImport(directory)}
+                  onImport={handleTreeImport}
                   importDisabled={(!localMode && offline) || busy}
                   deleteDisabled={
                     localMode ||
@@ -1463,10 +1478,7 @@ export default function App() {
                     !!progress ||
                     manifest?.library.id !== route.id
                   }
-                  onDelete={(path) => {
-                    const file = manifest?.files.find((entry) => entry.path === path);
-                    if (manifest && file) requestDelete(manifest.library, file);
-                  }}
+                  onDelete={handleTreeDelete}
                   reveal={!!fileFilter.trim()}
                 />
               ) : (
@@ -1689,11 +1701,11 @@ export default function App() {
             <div className="document-body">
               <ReaderWorkspace
                 key={user.id}
-                reimport={() => openImport()}
+                reimport={reimport}
                 user={user}
                 manifest={manifest}
                 projectError={projectError}
-                retryProject={() => void loadManifest()}
+                retryProject={retryProject}
                 libraryKind={route.kind}
                 libraryId={route.id}
                 deletedLibraryId={deletedLibraryId}
@@ -1710,10 +1722,7 @@ export default function App() {
                 notify={notify}
                 onOutline={setOutline}
                 handleError={handleError}
-                connect={() => {
-                  setToken('');
-                  setModal('connect');
-                }}
+                connect={openConnectModal}
               />
               {showOutline && (
                 <aside className="outline">

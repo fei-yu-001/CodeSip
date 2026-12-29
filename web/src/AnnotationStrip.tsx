@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import { storeEdition } from './edition';
 import { ArrowDownToLine, MessageCircle, Pencil, RefreshCw, Trash2, X } from 'lucide-react';
 import type { Annotation } from './readerState';
@@ -168,11 +169,15 @@ export function ExpandedAnnotation({
   );
 }
 
+const UNSET = Symbol('expanded-annotation-unset');
+export const ExpandedAnnotationContext = createContext<string | undefined | typeof UNSET>(UNSET);
+
 export function AnnotationStrip({ item, actions }: { item: StripItem; actions: StripActions }) {
   const { workspace } = actions;
+  const contextExpanded = useContext(ExpandedAnnotationContext);
   const annotation = item.annotation;
   const explanation = item.explanation;
-  const expanded = workspace.expanded === item.key;
+  const expanded = (contextExpanded === UNSET ? workspace.expanded : contextExpanded) === item.key;
   const state = annotation ? annotationState(annotation, actions.userId) : '';
   return (
     <div className="annotation-strips">

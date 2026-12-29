@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { FileEntry, User } from '../../shared/types';
 import { fileBlob } from './data/libraryRepository';
 import { isAppActive, onAppActivity } from './appActivity';
 import { readerMediaType } from './mediaFiles';
 import './reader-media.css';
 
+export const ReaderActiveContext = createContext<boolean>(true);
+
 export default function ReaderMedia({
   user,
   libraryId,
   file,
-  active = true,
+  active,
   offline = false,
 }: {
   user: User;
@@ -18,6 +20,8 @@ export default function ReaderMedia({
   active?: boolean;
   offline?: boolean;
 }) {
+  const contextActive = useContext(ReaderActiveContext);
+  const isActive = active ?? contextActive;
   const media = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
   const request = useRef<AbortController | null>(null);
   const objectUrl = useRef('');
@@ -41,7 +45,7 @@ export default function ReaderMedia({
   }, [user.id, libraryId, file?.path, file?.hash]);
   useEffect(() => {
     const pause = () => {
-      if (!active || !isAppActive()) media.current?.pause();
+      if (!isActive || !isAppActive()) media.current?.pause();
     };
     pause();
     const off = onAppActivity(pause);
@@ -51,7 +55,7 @@ export default function ReaderMedia({
       off();
       window.removeEventListener('pagehide', leave);
     };
-  }, [active, url]);
+  }, [isActive, url]);
   const load = async () => {
     if (!file || !type || loading) return;
     request.current?.abort();
@@ -85,7 +89,7 @@ export default function ReaderMedia({
     preload: 'metadata',
     'aria-label': name,
     onPlay: () => {
-      if (!active || !isAppActive()) {
+      if (!isActive || !isAppActive()) {
         media.current?.pause();
         return;
       }
