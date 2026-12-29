@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useFocusLayer, useMediaQuery } from '../../shared/ui/focusLayer';
 import {
   BookOpen,
   ChevronDown,
@@ -72,6 +73,11 @@ export default function App() {
   const [mobileWorkshopOpen, setMobileWorkshopOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const isMobileSidebarViewport = useMediaQuery('(max-width: 1023px)');
+  const isMobileWorkshopViewport = useMediaQuery('(max-width: 1240px)');
+  const sidebarDrawerModal = sidebarOpen && isMobileSidebarViewport;
+  const mobileWorkshopModal = mobileWorkshopOpen && isMobileWorkshopViewport;
   const [folderOpen, setFolderOpen] = useState(true);
   const [resolvedConflicts, setResolvedConflicts] = useState<string[]>([]);
   const [demoVault, setDemoVault] = useState<DemoVault | null>(null);
@@ -121,6 +127,13 @@ export default function App() {
   useEffect(() => {
     setSidebarOpen(false);
   }, [path]);
+
+  useFocusLayer({
+    active: sidebarDrawerModal,
+    containerRef: sidebarRef,
+    modal: true,
+    onEscape: () => setSidebarOpen(false),
+  });
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -363,7 +376,15 @@ export default function App() {
     <div className="app-frame" style={themeVars(theme)}>
       <div className="wallpaper" aria-hidden="true" />
       <div className={`shell ${workshopOpen ? 'with-workshop' : ''}`}>
-        <aside className={`sidebar glass ${sidebarOpen ? 'open' : ''}`}>
+        <aside
+          ref={sidebarRef}
+          id="workbench-sidebar"
+          className={`sidebar glass ${sidebarOpen ? 'open' : ''}`}
+          role={sidebarDrawerModal ? 'dialog' : undefined}
+          aria-modal={sidebarDrawerModal || undefined}
+          aria-label={sidebarDrawerModal ? '工作台导航' : undefined}
+          tabIndex={sidebarDrawerModal ? -1 : undefined}
+        >
           <button
             type="button"
             className="brand"
@@ -492,7 +513,9 @@ export default function App() {
           <button
             type="button"
             className="scrim"
-            aria-label="关闭侧栏"
+            tabIndex={-1}
+            aria-hidden="true"
+            data-focus-layer-backdrop="true"
             onClick={() => setSidebarOpen(false)}
           />
         )}
@@ -504,6 +527,8 @@ export default function App() {
               className="icon-button menu-button"
               onClick={() => setSidebarOpen(true)}
               aria-label="打开导航"
+              aria-controls="workbench-sidebar"
+              aria-expanded={sidebarOpen}
             >
               <Menu size={17} />
             </button>
@@ -514,7 +539,12 @@ export default function App() {
                 setWorkshopOpen((value) => !value);
                 setMobileWorkshopOpen((value) => !value);
               }}
-              aria-label={workshopOpen ? '收起壁纸与多端主题面板' : '展开壁纸与多端主题面板'}
+              aria-label={
+                (isMobileWorkshopViewport ? mobileWorkshopOpen : workshopOpen)
+                  ? '收起壁纸与多端主题面板'
+                  : '展开壁纸与多端主题面板'
+              }
+              aria-expanded={isMobileWorkshopViewport ? mobileWorkshopOpen : workshopOpen}
               title="壁纸与多端主题"
             >
               <Palette size={16} />
@@ -551,13 +581,16 @@ export default function App() {
           <button
             type="button"
             className="mobile-workshop-backdrop"
-            aria-label="关闭壁纸与主题面板"
+            tabIndex={-1}
+            aria-hidden="true"
+            data-focus-layer-backdrop="true"
             onClick={() => setMobileWorkshopOpen(false)}
           />
           <ThemeWorkshop
             theme={theme}
             previewTitle={previewTitle}
             docked={false}
+            overlayActive={mobileWorkshopModal}
             onChange={setTheme}
             onClose={() => setMobileWorkshopOpen(false)}
           />

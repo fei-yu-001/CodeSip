@@ -38,6 +38,8 @@ import {
   X,
 } from 'lucide-react';
 import { useDismissibleLayer } from './readerNavigation';
+import { useFocusLayer } from '../../shared/ui/focusLayer';
+import { FocusDialog } from '../../shared/ui/FocusDialog';
 import { useAnnotations, type Annotation } from './readerState';
 import { onPrivateDataCleared } from './data/session';
 import { type QiqiContext, type QiqiMessage } from './qiqiChat';
@@ -251,6 +253,8 @@ export default function QiqiPanel({
   };
   const validSession = useRef(true);
   const dialogRef = useRef<HTMLElement>(null);
+  const historyRef = useRef<HTMLDivElement>(null);
+  const deleteTriggerRef = useRef<HTMLButtonElement>(null);
   const attachShellRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -275,6 +279,7 @@ export default function QiqiPanel({
     closeDelete();
   };
   useDismissibleLayer(visible, close);
+  useDismissibleLayer(visible && confirmDelete === current.id, closeDelete);
   useEffect(() => {
     if (open) return;
     setSettings(false);
@@ -367,41 +372,16 @@ export default function QiqiPanel({
     setMinimized(false);
     setOpen(true);
   }, [launch]);
-  useEffect(() => {
-    if (!visible) return;
-    const previous = document.activeElement as HTMLElement | null;
-    // Do not auto-focus the textarea on open so mobile users are not forced into the soft keyboard.
-    const frame = requestAnimationFrame(() => dialogRef.current?.focus({ preventScroll: true }));
-    const key = (event: KeyboardEvent) => {
-      if (!modal || event.key !== 'Tab') return;
-      const focusable = Array.from(
-        dialogRef.current?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary,a[href]',
-        ) || [],
-      ).filter((element) => element.getClientRects().length);
-      const first = focusable[0],
-        last = focusable.at(-1);
-      if (
-        event.shiftKey &&
-        (document.activeElement === first || !dialogRef.current?.contains(document.activeElement))
-      ) {
-        event.preventDefault();
-        last?.focus();
-      } else if (
-        !event.shiftKey &&
-        (document.activeElement === last || !dialogRef.current?.contains(document.activeElement))
-      ) {
-        event.preventDefault();
-        first?.focus();
-      }
-    };
-    document.addEventListener('keydown', key);
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener('keydown', key);
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
-    };
-  }, [visible, modal]);
+  // Do not auto-focus the textarea on open so mobile users are not forced into the soft keyboard.
+  const homeTabActive = visible && !reading && bottomControls === 'navigation';
+  useFocusLayer({
+    active: visible,
+    containerRef: dialogRef,
+    modal,
+    inertBackground: !homeTabActive,
+    initialFocus: 'container',
+    onEscape: close,
+  });
   useEffect(() => {
     if (visible && nearBottom.current && logRef.current)
       logRef.current.scrollTop = logRef.current.scrollHeight;
@@ -625,7 +605,7 @@ export default function QiqiPanel({
                 />
               ) : (
                 <>
-                  <div className="qiqi-history" hidden={!modal || !showHistory}>
+                  <div ref={historyRef} className="qiqi-history" hidden={!modal || !showHistory}>
                     <label>
                       对话
                       <select
@@ -650,6 +630,7 @@ export default function QiqiPanel({
                       </select>
                     </label>
                     <button
+                      ref={deleteTriggerRef}
                       type="button"
                       className="icon-button"
                       aria-label="删除当前阅读助手对话"
@@ -666,9 +647,14 @@ export default function QiqiPanel({
                   <div className="qiqi-body">
                     {confirmDelete === current.id && (
                       <div className="qiqi-delete-popover" onClick={closeDelete}>
-                        <div
+                        <FocusDialog
+                          as="div"
+                          open={true}
+                          modal={true}
+                          onEscape={closeDelete}
+                          fallbackFocusRef={deleteTriggerRef}
+                          excludeFromInertRefs={[historyRef]}
                           className="qiqi-delete-card"
-                          role="dialog"
                           aria-label={batchMode ? '批量删除对话' : '删除对话'}
                           onClick={(event) => event.stopPropagation()}
                         >
@@ -784,7 +770,7 @@ export default function QiqiPanel({
                               </div>
                             </>
                           )}
-                        </div>
+                        </FocusDialog>
                       </div>
                     )}
                     <div

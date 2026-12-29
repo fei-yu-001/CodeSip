@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Plus, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { defaultTheme, wallpapers, type ThemeSettings } from './theme';
+import { useFocusLayer } from '../../shared/ui/focusLayer';
 
 const ALLOWED_WALLPAPER_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
 const MAX_WALLPAPER_BYTES = 8 * 1024 * 1024;
@@ -9,16 +10,33 @@ interface Props {
   theme: ThemeSettings;
   previewTitle: string;
   docked: boolean;
+  overlayActive?: boolean;
   onChange: (theme: ThemeSettings) => void;
   onClose?: () => void;
 }
 
-export default function ThemeWorkshop({ theme, previewTitle, docked, onChange, onClose }: Props) {
+export default function ThemeWorkshop({
+  theme,
+  previewTitle,
+  docked,
+  overlayActive = true,
+  onChange,
+  onClose,
+}: Props) {
+  const asideRef = useRef<HTMLElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const customUrlRef = useRef<string | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'synced'>('idle');
   const syncTimerRef = useRef<number | null>(null);
+  const isOverlay = !docked && overlayActive;
+
+  useFocusLayer({
+    active: isOverlay,
+    containerRef: asideRef,
+    modal: true,
+    onEscape: onClose,
+  });
 
   useEffect(() => {
     return () => {
@@ -60,8 +78,12 @@ export default function ThemeWorkshop({ theme, previewTitle, docked, onChange, o
 
   return (
     <aside
+      ref={asideRef}
       className={`workshop ${docked ? 'workshop-docked' : 'workshop-drawer'} glass`}
+      role={isOverlay ? 'dialog' : undefined}
+      aria-modal={isOverlay || undefined}
       aria-label="壁纸与多端主题"
+      tabIndex={isOverlay ? -1 : undefined}
     >
       <header className="workshop-head">
         <div>
