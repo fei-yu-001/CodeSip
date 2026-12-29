@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BookOpen,
   ChevronDown,
@@ -64,19 +64,58 @@ function BrandBookGlyph() {
   );
 }
 
+const MOBILE_WORKSHOP_QUERY = '(max-width: 1240px)';
+
+function getIsMobileViewport(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia(MOBILE_WORKSHOP_QUERY).matches
+    : false;
+}
+
 export default function App() {
   const path = useRoute();
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [theme, setTheme] = useState<ThemeSettings>(defaultTheme);
-  const [workshopOpen, setWorkshopOpen] = useState(true);
-  const [mobileWorkshopOpen, setMobileWorkshopOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(getIsMobileViewport);
+  const [workshopOpen, setWorkshopOpen] = useState<boolean>(() => !getIsMobileViewport());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [folderOpen, setFolderOpen] = useState(true);
   const [resolvedConflicts, setResolvedConflicts] = useState<string[]>([]);
   const [demoVault, setDemoVault] = useState<DemoVault | null>(null);
   const [decryptedNotes, setDecryptedNotes] = useState<DecryptedNote[]>([]);
+  const activeBlobUrlRef = useRef<string | null>(null);
   const { vault, unlocked } = useVault();
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mediaQuery = window.matchMedia(MOBILE_WORKSHOP_QUERY);
+    const handleChange = (event: MediaQueryListEvent) => {
+      setIsMobileViewport(event.matches);
+      setWorkshopOpen(!event.matches);
+    };
+    setIsMobileViewport(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  useEffect(() => {
+    const prev = activeBlobUrlRef.current;
+    const next = theme.wallpaper.startsWith('blob:') ? theme.wallpaper : null;
+    if (prev && prev !== next) {
+      URL.revokeObjectURL(prev);
+    }
+    activeBlobUrlRef.current = next;
+  }, [theme.wallpaper]);
+
+  useEffect(() => {
+    return () => {
+      if (activeBlobUrlRef.current) {
+        URL.revokeObjectURL(activeBlobUrlRef.current);
+        activeBlobUrlRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     void loadCapabilities().then(setCapabilities);
@@ -258,7 +297,6 @@ export default function App() {
 
   const openWorkshop = () => {
     setWorkshopOpen(true);
-    setMobileWorkshopOpen(true);
   };
 
   let content: ReactNode;
@@ -343,7 +381,6 @@ export default function App() {
       icon: Palette,
       run: () => {
         setWorkshopOpen((value) => !value);
-        setMobileWorkshopOpen((value) => !value);
       },
     },
   ];
@@ -362,7 +399,7 @@ export default function App() {
   return (
     <div className="app-frame" style={themeVars(theme)}>
       <div className="wallpaper" aria-hidden="true" />
-      <div className={`shell ${workshopOpen ? 'with-workshop' : ''}`}>
+      <div className={`shell ${!isMobileViewport && workshopOpen ? 'with-workshop' : ''}`}>
         <aside className={`sidebar glass ${sidebarOpen ? 'open' : ''}`}>
           <button
             type="button"
@@ -509,11 +546,9 @@ export default function App() {
             </button>
             <button
               type="button"
-              className={`icon-button workshop-toggle ${workshopOpen ? 'docked-open' : ''}`}
-              onClick={() => {
-                setWorkshopOpen((value) => !value);
-                setMobileWorkshopOpen((value) => !value);
-              }}
+              className={`icon-button workshop-toggle ${!isMobileViewport && workshopOpen ? 'docked-open' : ''}`}
+              onClick={() => setWorkshopOpen((value) => !value)}
+              aria-expanded={workshopOpen}
               aria-label={workshopOpen ? '收起壁纸与多端主题面板' : '展开壁纸与多端主题面板'}
               title="壁纸与多端主题"
             >
@@ -534,7 +569,7 @@ export default function App() {
           </main>
         </div>
 
-        {workshopOpen && (
+        {!isMobileViewport && workshopOpen && (
           <div className="workshop-slot">
             <ThemeWorkshop
               theme={theme}
@@ -546,20 +581,20 @@ export default function App() {
         )}
       </div>
 
-      {mobileWorkshopOpen && (
+      {isMobileViewport && workshopOpen && (
         <div className="mobile-workshop-layer">
           <button
             type="button"
             className="mobile-workshop-backdrop"
             aria-label="关闭壁纸与主题面板"
-            onClick={() => setMobileWorkshopOpen(false)}
+            onClick={() => setWorkshopOpen(false)}
           />
           <ThemeWorkshop
             theme={theme}
             previewTitle={previewTitle}
             docked={false}
             onChange={setTheme}
-            onClose={() => setMobileWorkshopOpen(false)}
+            onClose={() => setWorkshopOpen(false)}
           />
         </div>
       )}

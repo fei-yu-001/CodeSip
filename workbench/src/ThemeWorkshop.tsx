@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { Check, Plus, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { defaultTheme, wallpapers, type ThemeSettings } from './theme';
 
@@ -14,15 +14,17 @@ interface Props {
 }
 
 export default function ThemeWorkshop({ theme, previewTitle, docked, onChange, onClose }: Props) {
+  const idPrefix = useId();
+  const blurSliderId = `${idPrefix}-blur`;
+  const grainSliderId = `${idPrefix}-grain`;
+  const codeSkinLabelId = `${idPrefix}-code-skin`;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const customUrlRef = useRef<string | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'synced'>('idle');
   const syncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
-      if (customUrlRef.current) URL.revokeObjectURL(customUrlRef.current);
       if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     };
   }, []);
@@ -39,8 +41,6 @@ export default function ThemeWorkshop({ theme, previewTitle, docked, onChange, o
       return;
     }
     const nextUrl = URL.createObjectURL(file);
-    if (customUrlRef.current) URL.revokeObjectURL(customUrlRef.current);
-    customUrlRef.current = nextUrl;
     const baseName = file.name.replace(/\.[^.]+$/, '').slice(0, 16) || '自定义壁纸';
     onChange({ ...theme, wallpaper: nextUrl, wallpaperLabel: baseName });
   };
@@ -107,7 +107,10 @@ export default function ThemeWorkshop({ theme, previewTitle, docked, onChange, o
           ref={fileInputRef}
           type="file"
           accept="image/jpeg,image/png,image/webp,image/avif"
-          className="sr-only"
+          hidden
+          tabIndex={-1}
+          aria-hidden="true"
+          aria-label="上传自定义壁纸"
           onChange={(event) => {
             handleUpload(event.target.files?.[0]);
             event.target.value = '';
@@ -126,11 +129,11 @@ export default function ThemeWorkshop({ theme, previewTitle, docked, onChange, o
 
       <section className="workshop-section slider-section">
         <div className="slider-row">
-          <label htmlFor="wb-blur">
+          <label htmlFor={blurSliderId}>
             外框氛围模糊 (Blur): <strong>{theme.blur}px</strong>
           </label>
           <input
-            id="wb-blur"
+            id={blurSliderId}
             type="range"
             min={0}
             max={48}
@@ -143,11 +146,11 @@ export default function ThemeWorkshop({ theme, previewTitle, docked, onChange, o
         </div>
 
         <div className="slider-row">
-          <label htmlFor="wb-grain">
+          <label htmlFor={grainSliderId}>
             纸面肌理颗粒 (Paper Texture): <strong>{Math.round(theme.grain * 100)}%</strong>
           </label>
           <input
-            id="wb-grain"
+            id={grainSliderId}
             type="range"
             min={0}
             max={0.3}
@@ -187,11 +190,14 @@ export default function ThemeWorkshop({ theme, previewTitle, docked, onChange, o
       </section>
 
       <section className="workshop-section skin-row">
-        <span className="skin-label">代码切片</span>
-        <div className="segmented compact">
+        <span id={codeSkinLabelId} className="skin-label">
+          代码切片
+        </span>
+        <div className="segmented compact" role="group" aria-labelledby={codeSkinLabelId}>
           <button
             type="button"
             className={theme.codeSkin === 'obsidian' ? 'active' : ''}
+            aria-pressed={theme.codeSkin === 'obsidian'}
             onClick={() => onChange({ ...theme, codeSkin: 'obsidian' })}
           >
             黑曜石
@@ -199,6 +205,7 @@ export default function ThemeWorkshop({ theme, previewTitle, docked, onChange, o
           <button
             type="button"
             className={theme.codeSkin === 'paper' ? 'active' : ''}
+            aria-pressed={theme.codeSkin === 'paper'}
             onClick={() => onChange({ ...theme, codeSkin: 'paper' })}
           >
             素笺浅纸
