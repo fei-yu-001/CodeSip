@@ -1,6 +1,6 @@
 import { storeEdition } from './edition';
 import { useQiqiReadingContext } from './useQiqiReadingContext';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EditorView } from '@codemirror/view';
 import { Compartment, EditorState, StateEffect } from '@codemirror/state';
@@ -278,7 +278,7 @@ function trackCodeViewport(view: EditorView, identity: ReaderIdentity, restore: 
   };
 }
 
-export default function CodeReader({
+const CodeReader = memo(function CodeReader({
   active = true,
   text,
   path,
@@ -543,10 +543,12 @@ export default function CodeReader({
     const beforeScroll = scroller.scrollTop;
     view.dispatch({
       effects: setAnnotationStrips.of(
-        buildAnnotationStrips(view.state, groups, (_line, items) =>
-          (items as ReturnType<typeof stripItems>).map((item) => (
-            <AnnotationStrip key={item.key} item={item} actions={actions} />
-          )),
+        buildAnnotationStrips(
+          view.state,
+          groups,
+          (_line, items) =>
+            items.map((item) => <AnnotationStrip key={item.key} item={item} actions={actions} />),
+          workspace.expanded,
         ),
       ),
     });
@@ -720,4 +722,6 @@ export default function CodeReader({
         )}
     </div>
   );
-}
+});
+
+export default CodeReader;

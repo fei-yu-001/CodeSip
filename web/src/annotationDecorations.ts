@@ -2,19 +2,60 @@ import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemir
 import { StateEffect, StateField, type EditorState } from '@codemirror/state';
 import { createRoot, type Root } from 'react-dom/client';
 import type { ReactNode } from 'react';
+import type { StripItem } from './AnnotationStrip';
 
 const roots = new WeakMap<HTMLElement, Root>();
 const observers = new WeakMap<HTMLElement, ResizeObserver>();
 
-class StripWidget extends WidgetType {
+export interface StripItemSnapshot {
+  key: string;
+  kind: 'annotation' | 'explanation';
+  summary: string;
+  syncStatus: string;
+  pendingDelete: boolean;
+  expanded: boolean;
+}
+
+export function snapshotStripItems(
+  items: readonly StripItem[],
+  expanded?: string,
+): StripItemSnapshot[] {
+  return items.map((item) => ({
+    key: item.key,
+    kind: item.kind,
+    summary: item.summary,
+    syncStatus: item.annotation?.syncStatus ?? '',
+    pendingDelete: !!item.annotation?.pendingDelete,
+    expanded: expanded !== undefined && item.key === expanded,
+  }));
+}
+
+export class StripWidget extends WidgetType {
   constructor(
     private readonly key: string,
+    private readonly items: readonly StripItemSnapshot[],
     private readonly render: () => ReactNode,
   ) {
     super();
   }
-  eq() {
-    return false;
+  eq(other: WidgetType) {
+    if (!(other instanceof StripWidget)) return false;
+    if (this.key !== other.key || this.items.length !== other.items.length) return false;
+    for (let i = 0; i < this.items.length; i++) {
+      const a = this.items[i];
+      const b = other.items[i];
+      if (
+        a.key !== b.key ||
+        a.kind !== b.kind ||
+        a.summary !== b.summary ||
+        a.syncStatus !== b.syncStatus ||
+        a.pendingDelete !== b.pendingDelete ||
+        a.expanded !== b.expanded
+      ) {
+        return false;
+      }
+    }
+    return true;
   }
   get estimatedHeight() {
     return 36;
@@ -70,8 +111,9 @@ export const annotationStripField = StateField.define<DecorationSet>({
 
 export function buildAnnotationStrips(
   state: EditorState,
-  groups: Map<number, unknown[]>,
-  render: (line: number, items: unknown[]) => ReactNode,
+  groups: Map<number, StripItem[]>,
+  render: (line: number, items: StripItem[]) => ReactNode,
+  expanded?: string,
 ): DecorationSet {
   const ranges = [];
   for (const [line, items] of groups) {
@@ -79,7 +121,9 @@ export function buildAnnotationStrips(
     const position = state.doc.line(line).to;
     ranges.push(
       Decoration.widget({
-        widget: new StripWidget(`${line}`, () => render(line, items)),
+        widget: new StripWidget(`${line}`, snapshotStripItems(items, expanded), () =>
+          render(line, items),
+        ),
         side: 1,
         block: true,
       }).range(position),

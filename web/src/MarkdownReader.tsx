@@ -1,12 +1,12 @@
 import { storeEdition } from './edition';
 import { isLocalUser } from './localAccount';
 import { useQiqiReadingContext } from './useQiqiReadingContext';
-import ReaderMedia from './ReaderMedia';
+import ReaderMedia, { ReaderActiveContext } from './ReaderMedia';
 import { readerMediaType, resolveReaderMedia, mediaSource } from './mediaFiles';
 import { readerTableComponents } from './markdown/ReaderTable';
 import 'katex/dist/katex.min.css';
 import './markdown/formatting.css';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import type { Components } from 'hast-util-to-jsx-runtime';
 import { MarkdownChunkView } from './markdown/MarkdownChunkView';
@@ -25,7 +25,13 @@ import {
 } from 'lucide-react';
 import { AnnotationPanel, type AnnotationTarget } from './AnnotationPanel';
 import { useAnnotationWorkspace } from './useAnnotationWorkspace';
-import { AnnotationStrip, stripItems, type StripActions, type StripItem } from './AnnotationStrip';
+import {
+  AnnotationStrip,
+  ExpandedAnnotationContext,
+  stripItems,
+  type StripActions,
+  type StripItem,
+} from './AnnotationStrip';
 import { readerKey, trackReadingPosition, type ReaderTheme, type OutlineItem } from './readerState';
 import type { Manifest, User } from '../../shared/types';
 import { CodeBlockView } from './CodeBlockView';
@@ -73,7 +79,7 @@ export function resolveFile(source: string, target: string, paths: string[]): st
   );
   return matches.length === 1 ? matches[0] : undefined;
 }
-export default function MarkdownReader({
+const MarkdownReader = memo(function MarkdownReader({
   active = true,
   sourceAvailable = true,
   text,
@@ -334,7 +340,6 @@ export default function MarkdownReader({
             user={user}
             libraryId={manifest.library.id}
             file={resolveReaderMedia(path, src, manifest.files)}
-            active={active}
             offline={offline}
           />
         ) : (
@@ -353,7 +358,6 @@ export default function MarkdownReader({
         <ReaderMedia
           user={user}
           libraryId={manifest.library.id}
-          active={active}
           offline={offline}
           file={resolveReaderMedia(path, mediaSource(src, node), manifest.files)}
         />
@@ -362,7 +366,6 @@ export default function MarkdownReader({
         <ReaderMedia
           user={user}
           libraryId={manifest.library.id}
-          active={active}
           offline={offline}
           file={resolveReaderMedia(path, mediaSource(src, node), manifest.files)}
         />
@@ -392,7 +395,7 @@ export default function MarkdownReader({
       },
       p: ({ children, node }) => <p data-source-line={node?.position?.start.line}>{children}</p>,
     }),
-    [path, user, manifest, offline, navigate, notify, active],
+    [path, user, manifest, offline, navigate, notify],
   );
   const actions: StripActions = {
     workspace,
@@ -452,7 +455,7 @@ export default function MarkdownReader({
       cache.set(chunk, after);
       return after;
     };
-  }, [workspace.annotations, workspace.explanations, workspace.expanded, workspace.stripsHidden,
+  }, [workspace.annotations, workspace.explanations, workspace.stripsHidden,
     sourceHash, canEdit, user.id, manifest.library.id, path, navigate, notify]);
   return (
     <div className="markdown-reader">
@@ -523,14 +526,18 @@ export default function MarkdownReader({
           data-render-complete={parsed.done}
           hidden={!parsed.chunks.length && !parsed.done}
         >
-          {parsed.chunks.map((chunk, index) => (
-            <MarkdownChunkView
-              key={index}
-              chunk={chunk}
-              components={components}
-              after={stripAfter(chunk)}
-            />
-          ))}
+          <ReaderActiveContext.Provider value={active}>
+            <ExpandedAnnotationContext.Provider value={workspace.expanded}>
+              {parsed.chunks.map((chunk, index) => (
+                <MarkdownChunkView
+                  key={index}
+                  chunk={chunk}
+                  components={components}
+                  after={stripAfter(chunk)}
+                />
+              ))}
+            </ExpandedAnnotationContext.Provider>
+          </ReaderActiveContext.Provider>
         </div>
         {parsed.error ? (
           <p role="alert">
@@ -789,4 +796,6 @@ export default function MarkdownReader({
       />
     </div>
   );
-}
+});
+
+export default MarkdownReader;

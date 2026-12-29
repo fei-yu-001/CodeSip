@@ -2,7 +2,7 @@ import { storeEdition } from './edition';
 import ReaderMedia from './ReaderMedia';
 import { readerMediaType } from './mediaFiles';
 import { ReaderLoading } from './LoadingView';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, CloudOff, File, FileInput, LoaderCircle, X } from 'lucide-react';
 import type { FileEntry, LibraryKind, Manifest, User } from '../../shared/types';
 import { fileBlob } from './data/libraryRepository';
@@ -53,7 +53,7 @@ interface WorkspaceProps {
 }
 const documentKey = (id: string, path: string) => JSON.stringify([id, path]);
 
-export default function ReaderWorkspace(props: WorkspaceProps) {
+const ReaderWorkspace = memo(function ReaderWorkspace(props: WorkspaceProps) {
   const { manifest, libraryId, path, navigate } = props;
   const [documents, setDocuments] = useState<OpenDocument[]>([]);
   const activeKey = libraryId && path ? documentKey(libraryId, path) : '';
@@ -67,17 +67,23 @@ export default function ReaderWorkspace(props: WorkspaceProps) {
   useEffect(() => {
     if (!manifest || manifest.library.id !== libraryId) return;
     setDocuments((previous) => {
-      const next = previous.map((item) =>
-        item.manifest.library.id === libraryId ? { ...item, manifest } : item,
-      );
+      let changed = false;
+      const next = previous.map((item) => {
+        if (item.manifest.library.id === libraryId && item.manifest !== manifest) {
+          changed = true;
+          return { ...item, manifest };
+        }
+        return item;
+      });
       if (
         path &&
         manifest.files.some((file) => file.path === path) &&
         !next.some((item) => item.key === activeKey)
       ) {
+        changed = true;
         next.push({ key: activeKey, path, manifest });
       }
-      return next;
+      return changed ? next : previous;
     });
   }, [manifest, libraryId, path, activeKey]);
   const handledDeletion = useRef<WorkspaceProps['deletedFile']>(undefined);
@@ -171,23 +177,37 @@ export default function ReaderWorkspace(props: WorkspaceProps) {
         </div>
       )}
       <div className="reader-panels">
-        {documents.map((item, index) => (
-          <div
-            key={item.key}
-            className="reader-panel"
-            role="tabpanel"
-            id={`reader-panel-${index}`}
-            aria-labelledby={`reader-tab-${index}`}
-            hidden={item.key !== activeKey}
-          >
-            <ReaderPanel
-              {...props}
-              document={item}
-              active={item.key === activeKey}
-              line={item.key === activeKey ? props.line : undefined}
-            />
-          </div>
-        ))}
+        {documents.map((item, index) => {
+          const isActive = item.key === activeKey;
+          return (
+            <div
+              key={item.key}
+              className="reader-panel"
+              role="tabpanel"
+              id={`reader-panel-${index}`}
+              aria-labelledby={`reader-tab-${index}`}
+              hidden={!isActive}
+            >
+              <ReaderPanel
+                document={item}
+                active={isActive}
+                user={props.user}
+                reimport={props.reimport}
+                line={isActive ? props.line : undefined}
+                heading={isActive ? props.heading : undefined}
+                jump={isActive ? props.jump : 0}
+                theme={props.theme}
+                setTheme={props.setTheme}
+                wrap={props.wrap}
+                offline={props.offline}
+                navigate={props.navigate}
+                notify={props.notify}
+                onOutline={props.onOutline}
+                handleError={props.handleError}
+              />
+            </div>
+          );
+        })}
         {!current && (
           <div className="reader-empty" role={props.projectError ? 'alert' : undefined}>
             {props.projectError ? (
@@ -230,7 +250,9 @@ export default function ReaderWorkspace(props: WorkspaceProps) {
       </div>
     </div>
   );
-}
+});
+
+export default ReaderWorkspace;
 
 function RecoveredAnnotations({ identity }: { identity: ReaderIdentity }) {
   const { annotations } = annotationStore(readerKey('annotations', identity), identity, () => {}).getSnapshot();
@@ -247,11 +269,29 @@ function RecoveredAnnotations({ identity }: { identity: ReaderIdentity }) {
   );
 }
 
-function ReaderPanel({
+interface ReaderPanelProps {
+  document: OpenDocument;
+  active: boolean;
+  user: User;
+  reimport: () => void;
+  line?: number;
+  heading?: string;
+  jump: number;
+  theme: ReaderTheme;
+  setTheme: (theme: ReaderTheme) => void;
+  wrap: boolean;
+  offline: boolean;
+  navigate: WorkspaceProps['navigate'];
+  notify: (message: string) => void;
+  onOutline: (items: OutlineItem[]) => void;
+  handleError: (error: unknown) => void;
+}
+
+const ReaderPanel = memo(function ReaderPanel({
   document,
   active,
   ...props
-}: WorkspaceProps & { document: OpenDocument; active: boolean }) {
+}: ReaderPanelProps) {
   const { user, notify, handleError, onOutline } = props;
   const { manifest, path } = document;
   const file = manifest.files.find((entry) => entry.path === path);
@@ -279,7 +319,10 @@ function ReaderPanel({
   const hash = file?.hash;
   const local = isLocalUser(user);
   const localRevision = local ? manifest.library.revision : undefined;
-  const identity = { userId: user.id, libraryId: manifest.library.id, path };
+  const identity = useMemo(
+    () => ({ userId: user.id, libraryId: manifest.library.id, path }),
+    [user.id, manifest.library.id, path],
+  );
   const missingSource = local && !!file && !!error && !loaded;
   const recovered = missingSource && file.isText && manifest.library.kind === 'notes' &&
     /\.(md|mdown|markdown|markdn)$/i.test(path) ? documentStore(identity).getSnapshot() : undefined;
@@ -388,7 +431,7 @@ function ReaderPanel({
         ) : loaded.file.isText ? (
           <CodeReader
             active={active}
-            identity={{ userId: user.id, libraryId: manifest.library.id, path }}
+            identity={identity}
             sourceHash={loaded.file.hash}
             notify={notify}
             text={loaded.text}
@@ -408,4 +451,4 @@ function ReaderPanel({
       </Suspense>
     </>
   );
-}
+});
