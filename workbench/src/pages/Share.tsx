@@ -6,6 +6,9 @@ import { KeyRound, Lock, LockOpen, ShieldCheck } from 'lucide-react';
 import CodeBlock from '../CodeBlock';
 import { createShareSnapshot, decryptShareSnapshot, parseShareKey } from '../crypto';
 import { navigate } from '../router';
+import { PageMain } from '../../../shared/a11y/PageMain';
+import { SkipLink } from '../../../shared/a11y/SkipLink';
+import { formatDocumentTitle, useDocumentTitle } from '../../../shared/a11y/useDocumentTitle';
 
 const SHARE_SNAPSHOT = `# 局域网同步协议笔记
 
@@ -79,8 +82,22 @@ export default function Share({ token }: Props) {
     };
   }, [snapshot, hash]);
 
+  const openHeading =
+    state.status === 'open' ? /^#\s+(.+)$/m.exec(state.text)?.[1]?.trim() : undefined;
+  const shareTitle =
+    state.status === 'open'
+      ? formatDocumentTitle([openHeading, '零知识分享', 'CodeSip'], '零知识分享 · CodeSip')
+      : state.status === 'locked'
+        ? '缺少解密密钥 · 零知识分享 · CodeSip'
+        : state.status === 'invalid'
+          ? '密钥无法解开快照 · 零知识分享 · CodeSip'
+          : '零知识分享 · CodeSip';
+  useDocumentTitle(shareTitle, '素笺·代码本 · CodeSip 工作台');
+
   return (
-    <main className="share-page paper">
+    <>
+      <SkipLink />
+      <PageMain className="share-page paper">
       <header className="share-head">
         <span className="brand-mark">
           <img src="/icon.svg" width={22} height={22} alt="" />
@@ -93,14 +110,18 @@ export default function Share({ token }: Props) {
         </div>
       </header>
 
-      {state.status === 'loading' && <p className="metric-hint">正在读取加密快照…</p>}
+      {state.status === 'loading' && (
+        <section className="share-locked">
+          <h1>正在读取加密快照…</h1>
+        </section>
+      )}
 
       {state.status === 'locked' && (
         <section className="share-locked">
           <span className="unlock-icon">
             <Lock size={20} />
           </span>
-          <h2>缺少解密密钥</h2>
+          <h1>缺少解密密钥</h1>
           <p className="page-sub">
             分享密钥在链接的 <code>#fragment</code> 里（形如 <code>#k=…</code>），不会发送到服务器。当前地址栏没有密钥，快照保持密文状态。
           </p>
@@ -121,7 +142,7 @@ export default function Share({ token }: Props) {
           <span className="unlock-icon">
             <LockOpen size={20} />
           </span>
-          <h2>密钥无法解开快照</h2>
+          <h1>密钥无法解开快照</h1>
           <p className="page-sub">地址栏的密钥片段与快照不匹配，密文保持不可读。</p>
           <button
             className="ghost-button"
@@ -148,6 +169,7 @@ export default function Share({ token }: Props) {
           打开工作台
         </button>
       </p>
-    </main>
+      </PageMain>
+    </>
   );
 }

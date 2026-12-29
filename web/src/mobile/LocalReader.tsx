@@ -14,6 +14,9 @@ import {
   type NativeFileInfo,
 } from './nativeFiles';
 import { observeNativeFiles } from './nativeFileEvents';
+import { PageMain } from '../../../shared/a11y/PageMain';
+import { SkipLink } from '../../../shared/a11y/SkipLink';
+import { formatDocumentTitle, useDocumentTitle } from '../../../shared/a11y/useDocumentTitle';
 
 export default function LocalReader() {
   const [file, setFile] = useState<File>();
@@ -43,6 +46,10 @@ export default function LocalReader() {
     anchor.current = undefined;
   }, [fontSize, wrap]);
   const bridge = nativeFiles();
+  useDocumentTitle(
+    formatDocumentTitle([file?.name, '本地阅读', 'CodeSip'], '本地阅读 · CodeSip'),
+    '本地阅读 · CodeSip',
+  );
   const isZip = /\.zip$/i.test(file?.name || '');
   const isMarkdown = markdownName(file?.name || '');
   const parsed = useMarkdownDocument(isMarkdown && !source ? text : '');
@@ -177,7 +184,9 @@ export default function LocalReader() {
     return () => clearTimeout(timer);
   }, [isMarkdown, source, parsed.done, parsed.error, text]);
   return (
-    <main className="local-reader" data-reader-theme="paper-light">
+    <>
+      <SkipLink />
+      <PageMain className="local-reader" data-reader-theme="paper-light">
       <header className="local-header">
         {bridge && (
           <button aria-label="返回资料库" title="返回资料库" onClick={() => bridge.close()}>
@@ -313,6 +322,7 @@ export default function LocalReader() {
         )}
         {!file && !busy && !error && <p>支持 Markdown、文本、源码和 ZIP。打开文件不会自动上传。</p>}
       </div>
-    </main>
+      </PageMain>
+    </>
   );
 }

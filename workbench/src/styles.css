@@ -3134,6 +3134,7 @@ kbd {
   gap: 10px;
 }
 
+.share-locked h1,
 .share-locked h2 {
   margin: 0;
   font-family: var(--font-serif);
@@ -3170,6 +3171,7 @@ kbd {
   color: var(--status-e2ee-ok);
 }
 
+.unavailable h1,
 .unavailable h2 {
   margin: 0;
   font-family: var(--font-serif);

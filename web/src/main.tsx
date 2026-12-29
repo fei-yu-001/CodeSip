@@ -8,6 +8,7 @@ import UpdatePrompt from './UpdatePrompt';
 import { startAppUpdates } from './appUpdates';
 import { restoreNativeStorage } from './mobile/restoreNativeStorage';
 import { isPackagedLocalApp } from './localAccount';
+import '../../shared/a11y/skip-link.css';
 import './reader-theme.css';
 import './styles.css';
 import './glass.css';

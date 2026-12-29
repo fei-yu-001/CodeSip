@@ -1,5 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, LoaderCircle } from 'lucide-react';
+import { PageMain } from '../../../shared/a11y/PageMain';
+import { SkipLink } from '../../../shared/a11y/SkipLink';
+import { useDocumentTitle } from '../../../shared/a11y/useDocumentTitle';
 import Brand from '../Brand';
 import type { Credentials } from './useAccountSession';
 
@@ -27,6 +30,7 @@ export default function AuthScreen({
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const submitting = useRef(false);
+  useDocumentTitle(setup ? '创建账号 · CodeSip' : '登录 · CodeSip', 'CodeSip · 饭后溜溜码');
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting.current) return;
@@ -47,14 +51,16 @@ export default function AuthScreen({
     }
   };
   return (
-    <div className="auth-page">
-      <section className="auth-story">
-        <img className="auth-image" src="/art/code-study.webp" alt="" fetchPriority="high" />
-        <Brand />
-      </section>
-      <section className="auth-form-area">
-        <div className="auth-card">
-          <h2>{setup ? '创建账号' : '欢迎回来'}</h2>
+    <>
+      <SkipLink />
+      <PageMain className="auth-page">
+        <section className="auth-story">
+          <img className="auth-image" src="/art/code-study.webp" alt="" fetchPriority="high" />
+          <Brand />
+        </section>
+        <section className="auth-form-area">
+          <div className="auth-card">
+            <h1>{setup ? '创建账号' : '欢迎回来'}</h1>
           {warning && (
             <p role="alert" className="form-hint">
               {warning}
@@ -133,6 +139,7 @@ export default function AuthScreen({
           </button>
         </div>
       </section>
-    </div>
+      </PageMain>
+    </>
   );
 }
