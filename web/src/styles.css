@@ -54,21 +54,25 @@ textarea {
   border: 1px solid var(--line);
   border-radius: 9px;
   padding: 11px 13px;
-  outline: none;
 }
-input:focus,
-textarea:focus {
-  border-color: #111111;
-  box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.08);
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  border-color: var(--focus-ring-outer, #111827);
+  outline: 2px solid var(--focus-ring-outer, #111827);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner, #ffffff);
 }
 a {
   color: var(--green);
 }
 button:focus-visible,
 a:focus-visible,
-summary:focus-visible {
-  outline: 2px solid #111111;
-  outline-offset: 3px;
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--focus-ring-outer, #111827);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner, #ffffff);
 }
 svg {
   flex-shrink: 0;
@@ -802,10 +806,21 @@ p {
   background: var(--code);
 }
 .code-reader .cm-editor {
+  position: relative;
   height: 100%;
 }
 .code-reader .cm-editor.cm-focused {
-  outline: none;
+  outline: 2px solid var(--focus-ring-outer, #111827);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px var(--focus-ring-inner, #ffffff);
+}
+.code-reader .cm-editor.cm-focused::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--focus-ring-inner, #ffffff);
+  z-index: 4;
 }
 .document-status {
   height: 27px;
