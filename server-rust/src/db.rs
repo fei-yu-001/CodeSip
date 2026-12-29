@@ -17,6 +17,8 @@ use std::{
 };
 use subtle::ConstantTimeEq;
 
+pub const MAX_ACCOUNT: i64 = 512 * 1024 * 1024;
+
 pub fn now() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
@@ -264,9 +266,7 @@ pub fn library_kind(db: &Connection, uid: &str, id: &str) -> Result<String> {
     .optional()?
     .ok_or_else(|| ApiError::new(404, "找不到这个项目"))
 }
-pub fn create_library(db: &Connection, uid: &str, input: &Value) -> Result<Value> {
-    let name = input["name"].as_str().unwrap_or("");
-    let kind = input["kind"].as_str().unwrap_or("");
+pub fn validate_new_library(db: &Connection, uid: &str, name: &str, kind: &str) -> Result<()> {
     if name.trim().is_empty() || js_len(name) > 100 || !["code", "notes"].contains(&kind) {
         return Err(ApiError::new(400, "请填写项目名称并选择类型"));
     }
@@ -278,6 +278,25 @@ pub fn create_library(db: &Connection, uid: &str, input: &Value) -> Result<Value
     {
         return Err(ApiError::new(413, "最多保存 60 个项目或笔记库"));
     }
+    Ok(())
+}
+pub fn library_file_sizes(db: &Connection, id: &str) -> Result<Vec<(String, i64)>> {
+    Ok(db
+        .prepare("SELECT path,size FROM files WHERE library_id=?")?
+        .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+pub fn account_bytes(db: &Connection, uid: &str) -> Result<i64> {
+    Ok(db.query_row(
+        "SELECT coalesce(sum(f.size),0) FROM files f JOIN libraries l ON f.library_id=l.id WHERE l.user_id=?",
+        [uid],
+        |r| r.get(0),
+    )?)
+}
+pub fn create_library(db: &Connection, uid: &str, input: &Value) -> Result<Value> {
+    let name = input["name"].as_str().unwrap_or("");
+    let kind = input["kind"].as_str().unwrap_or("");
+    validate_new_library(db, uid, name, kind)?;
     let id = uuid::Uuid::new_v4().to_string();
     db.execute(
         "INSERT INTO libraries VALUES(?,?,?,?,0,?)",
@@ -375,7 +394,7 @@ pub fn put_inner(
         [id],
         |r| r.get(0),
     )?;
-    if account > 512 * 1024 * 1024 {
+    if account > MAX_ACCOUNT {
         return Err(ApiError::new(
             413,
             "账号存储已达 512 MB，请删除不再需要的副本",
