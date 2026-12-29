@@ -20,8 +20,28 @@ export class DocumentCopyStore {
     store.db.exec(`CREATE TABLE IF NOT EXISTS reader_document_copies(
       library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
       path TEXT NOT NULL, content TEXT NOT NULL, base_hash TEXT NOT NULL,
-      updated_at INTEGER NOT NULL, PRIMARY KEY(library_id,path)
+      updated_at INTEGER NOT NULL, byte_size INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(library_id,path)
     );`);
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      const columns = store.db
+        .prepare('PRAGMA table_info(reader_document_copies)')
+        .all() as Array<{ name: string }>;
+      if (!columns.some((col) => col.name === 'byte_size')) {
+        store.db.exec(`
+          ALTER TABLE reader_document_copies ADD COLUMN byte_size INTEGER NOT NULL DEFAULT 0;
+          UPDATE reader_document_copies SET byte_size = length(CAST(content AS BLOB));
+        `);
+      }
+      store.db.exec(
+        'CREATE INDEX IF NOT EXISTS reader_document_copies_library_byte_size ON reader_document_copies(library_id, byte_size);',
+      );
+      store.db.exec('COMMIT');
+    } catch (error) {
+      store.db.exec('ROLLBACK');
+      throw error;
+    }
   }
   get(userId: string, libraryId: string, inputPath: unknown): ReaderDocumentCopy | null {
     this.store.library(userId, libraryId);
@@ -38,11 +58,10 @@ export class DocumentCopyStore {
       throw new ApiError(400, '仅支持编辑 Markdown 笔记的阅读版本');
     const source = this.store.file(userId, libraryId, path);
     if (!source.is_text) throw new ApiError(400, '这份文件不支持编辑');
-    if (
-      typeof input.content !== 'string' ||
-      input.content.length > 500000 ||
-      Buffer.byteLength(input.content) > MAX_COPY_BYTES
-    )
+    if (typeof input.content !== 'string' || input.content.length > 500000)
+      throw new ApiError(400, '文档编辑内容过长，最多 50 万字且不超过 2 MB');
+    const byteSize = Buffer.byteLength(input.content);
+    if (byteSize > MAX_COPY_BYTES)
       throw new ApiError(400, '文档编辑内容过长，最多 50 万字且不超过 2 MB');
     if (typeof input.baseHash !== 'string' || !/^[a-f0-9]{64}$/.test(input.baseHash))
       throw new ApiError(400, '原文版本无效');
@@ -64,19 +83,16 @@ export class DocumentCopyStore {
       const used = (
         db
           .prepare(
-            `SELECT coalesce(sum(length(CAST(c.content AS BLOB))),0) AS bytes FROM reader_document_copies c JOIN libraries l ON l.id=c.library_id WHERE l.user_id=?`,
+            `SELECT coalesce(sum(c.byte_size),0) AS bytes FROM reader_document_copies c JOIN libraries l ON l.id=c.library_id WHERE l.user_id=?`,
           )
           .get(userId) as { bytes: number }
       ).bytes;
-      if (
-        used - Buffer.byteLength(previous?.content || '') + Buffer.byteLength(input.content) >
-        MAX_ACCOUNT_BYTES
-      )
+      if (used - Buffer.byteLength(previous?.content || '') + byteSize > MAX_ACCOUNT_BYTES)
         throw new ApiError(413, '已保存的编辑版本超过账号空间限制');
       const updatedAt = Math.max(Date.now(), (previous?.updatedAt || 0) + 1);
       db.prepare(
-        `INSERT INTO reader_document_copies(library_id,path,content,base_hash,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(library_id,path) DO UPDATE SET content=excluded.content,base_hash=excluded.base_hash,updated_at=excluded.updated_at`,
-      ).run(libraryId, path, input.content, input.baseHash, updatedAt);
+        `INSERT INTO reader_document_copies(library_id,path,content,base_hash,updated_at,byte_size) VALUES(?,?,?,?,?,?) ON CONFLICT(library_id,path) DO UPDATE SET content=excluded.content,base_hash=excluded.base_hash,updated_at=excluded.updated_at,byte_size=excluded.byte_size`,
+      ).run(libraryId, path, input.content, input.baseHash, updatedAt, byteSize);
       db.exec('COMMIT');
       return { path, content: input.content, baseHash: input.baseHash, updatedAt };
     } catch (error) {

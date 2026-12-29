@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { buildApp } from './helpers/backend';
-import { digest } from '../server/store';
+import { Store, digest } from '../server/store';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
@@ -197,4 +198,210 @@ test('reading copies persist across a server restart without changing the existi
   assert.equal(responseAfter.statusCode, 200);
   assert.deepEqual(responseAfter.json(), response.json());
   assert.deepEqual(running.store.manifest(first.user.id, first.lib.id), before);
+});
+
+test('document copy quota query uses covering index without main-table lookups', async (t) => {
+  const { app, store, user } = await fixture();
+  t.after(() => app.close());
+  const plan = store.db
+    .prepare(
+      `EXPLAIN QUERY PLAN SELECT coalesce(sum(c.byte_size),0) AS bytes FROM reader_document_copies c JOIN libraries l ON l.id=c.library_id WHERE l.user_id=?`,
+    )
+    .all(user.id) as Array<{ detail: string }>;
+  const details = plan.map((row) => row.detail).join('\n');
+  assert.match(details, /USING INDEX library_owner/);
+  assert.match(details, /COVERING INDEX reader_document_copies_library_byte_size/);
+});
+
+test('legacy databases without byte_size migrate idempotently and backfill UTF-8 byte lengths', async (t) => {
+  const local = path.resolve('.local');
+  mkdirSync(local, { recursive: true });
+  const directory = mkdtempSync(path.join(local, 'document-copy-migration-'));
+  t.after(() => {
+    assert.equal(path.dirname(path.resolve(directory)), local);
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const database = path.join(directory, 'legacy.sqlite');
+  const legacyDb = new DatabaseSync(database);
+  const utf8Content = '# 标题\n你好😀 world';
+  legacyDb.exec(`
+    PRAGMA foreign_keys=ON;
+    CREATE TABLE users(id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL);
+    CREATE TABLE libraries(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('code','notes')),revision INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL);
+    CREATE TABLE reader_document_copies(
+      library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+      path TEXT NOT NULL, content TEXT NOT NULL, base_hash TEXT NOT NULL,
+      updated_at INTEGER NOT NULL, PRIMARY KEY(library_id,path)
+    );
+    INSERT INTO users VALUES('owner','owner@example.test','unused');
+    INSERT INTO libraries VALUES('lib1','owner','Notes','notes',0,'2026-01-01T00:00:00.000Z');
+  `);
+  legacyDb
+    .prepare(
+      `INSERT INTO reader_document_copies(library_id,path,content,base_hash,updated_at) VALUES('lib1','note.md',?,?,100)`,
+    )
+    .run(utf8Content, digest('# base'));
+  legacyDb
+    .prepare(
+      `INSERT INTO reader_document_copies(library_id,path,content,base_hash,updated_at) VALUES('lib1','empty.md','',?,101)`,
+    )
+    .run(digest('# base'));
+  legacyDb.close();
+
+  // First open migrates and backfills; second open is idempotent.
+  const firstStore = new Store(database);
+  firstStore.db.close();
+  const secondStore = new Store(database);
+  t.after(() => secondStore.db.close());
+
+  const columns = secondStore.db
+    .prepare('PRAGMA table_info(reader_document_copies)')
+    .all() as Array<{ name: string }>;
+  assert.ok(columns.some((col) => col.name === 'byte_size'));
+
+  const index = secondStore.db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type='index' AND name='reader_document_copies_library_byte_size'",
+    )
+    .get() as { name: string } | undefined;
+  assert.equal(index?.name, 'reader_document_copies_library_byte_size');
+
+  const utf8Row = secondStore.db
+    .prepare(
+      "SELECT content, byte_size FROM reader_document_copies WHERE library_id='lib1' AND path='note.md'",
+    )
+    .get() as { content: string; byte_size: number };
+  assert.equal(utf8Row.content, utf8Content);
+  assert.equal(utf8Row.byte_size, Buffer.byteLength(utf8Content));
+
+  const emptyRow = secondStore.db
+    .prepare(
+      "SELECT byte_size FROM reader_document_copies WHERE library_id='lib1' AND path='empty.md'",
+    )
+    .get() as { byte_size: number };
+  assert.equal(emptyRow.byte_size, 0);
+});
+
+test('document copy quota enforces 32 MB boundary across growing/shrinking UTF-8 updates and library deletion cascade', async (t) => {
+  const { app, store, user, lib, headers, url, draft } = await fixture();
+  t.after(() => app.close());
+
+  // Add a second file in lib and a second library lib2.
+  store.sync(user.id, lib.id, {
+    baseRevision: 1,
+    deleted: [],
+    upserts: [{ path: 'second.md', content: Buffer.from('# second').toString('base64') }],
+  });
+  const lib2 = store.createLibrary(user.id, '待删笔记库', 'notes');
+  store.sync(user.id, lib2.id, {
+    baseRevision: 0,
+    deleted: [],
+    upserts: [{ path: 'large.md', content: Buffer.from('# large').toString('base64') }],
+  });
+
+  const limit = 32 * 1024 * 1024;
+  // Seed lib2/large.md so exactly 12 bytes remain under the 32 MB account limit.
+  store.db
+    .prepare(
+      `INSERT INTO reader_document_copies(library_id,path,content,base_hash,updated_at,byte_size) VALUES(?,?,?,?,?,?)`,
+    )
+    .run(lib2.id, 'large.md', 'seeded', digest('# large'), 10, limit - 12);
+
+  // 4 Chinese characters = 12 UTF-8 bytes -> exact boundary succeeds (200).
+  const exact = '你好世界';
+  assert.equal(Buffer.byteLength(exact), 12);
+  const atLimit = await app.inject({
+    method: 'PUT',
+    url,
+    headers,
+    payload: { ...draft, content: exact },
+  });
+  assert.equal(atLimit.statusCode, 200, atLimit.body);
+  const firstUpdatedAt = atLimit.json().copy.updatedAt;
+  const storedSize = (
+    store.db
+      .prepare('SELECT byte_size FROM reader_document_copies WHERE library_id=? AND path=?')
+      .get(lib.id, 'note.md') as { byte_size: number }
+  ).byte_size;
+  assert.equal(storedSize, 12);
+
+  // Growing by 1 byte over 32 MB fails with 413.
+  const overGrow = await app.inject({
+    method: 'PUT',
+    url,
+    headers,
+    payload: { ...draft, content: `${exact}!`, expectedUpdatedAt: firstUpdatedAt },
+  });
+  assert.equal(overGrow.statusCode, 413, overGrow.body);
+
+  // Shrinking note.md from 12 bytes to 3 bytes frees 9 bytes.
+  const shrunk = await app.inject({
+    method: 'PUT',
+    url,
+    headers,
+    payload: { ...draft, content: '你', expectedUpdatedAt: firstUpdatedAt },
+  });
+  assert.equal(shrunk.statusCode, 200, shrunk.body);
+  const shrunkSize = (
+    store.db
+      .prepare('SELECT byte_size FROM reader_document_copies WHERE library_id=? AND path=?')
+      .get(lib.id, 'note.md') as { byte_size: number }
+  ).byte_size;
+  assert.equal(shrunkSize, 3);
+
+  // 10 bytes on second.md still exceeds limit (413), 9 bytes succeeds (200).
+  const overSecond = await app.inject({
+    method: 'PUT',
+    url,
+    headers,
+    payload: {
+      path: 'second.md',
+      content: '0123456789',
+      baseHash: digest('# second'),
+      expectedUpdatedAt: null,
+    },
+  });
+  assert.equal(overSecond.statusCode, 413, overSecond.body);
+
+  const okSecond = await app.inject({
+    method: 'PUT',
+    url,
+    headers,
+    payload: {
+      path: 'second.md',
+      content: '123456789',
+      baseHash: digest('# second'),
+      expectedUpdatedAt: null,
+    },
+  });
+  assert.equal(okSecond.statusCode, 200, okSecond.body);
+  const secondUpdatedAt = okSecond.json().copy.updatedAt;
+
+  // Deleting lib2 cascades to reader_document_copies and immediately frees its quota.
+  const del = await app.inject({
+    method: 'DELETE',
+    url: `/api/libraries/${lib2.id}`,
+    headers,
+  });
+  assert.equal(del.statusCode, 200, del.body);
+  const cascadedCount = (
+    store.db
+      .prepare('SELECT count(*) AS count FROM reader_document_copies WHERE library_id=?')
+      .get(lib2.id) as { count: number }
+  ).count;
+  assert.equal(cascadedCount, 0);
+
+  // Now growing second.md well past the old remaining space succeeds.
+  const afterDelete = await app.inject({
+    method: 'PUT',
+    url,
+    headers,
+    payload: {
+      path: 'second.md',
+      content: 'x'.repeat(1024),
+      baseHash: digest('# second'),
+      expectedUpdatedAt: secondUpdatedAt,
+    },
+  });
+  assert.equal(afterDelete.statusCode, 200, afterDelete.body);
 });

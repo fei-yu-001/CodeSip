@@ -133,6 +133,18 @@ pub fn initialize(db: &Connection) -> Result<()> {
         tx.execute_batch(&format!("CREATE TABLE {name}_account_migration ({def}); INSERT INTO {name}_account_migration ({fields}) SELECT {fields} FROM {name}; DROP TABLE {name}; ALTER TABLE {name}_account_migration RENAME TO {name};"))?;
     }
     tx.execute_batch("CREATE INDEX IF NOT EXISTS idx_server_notes_user ON server_notes(user_id)")?;
+    let copy_columns: Vec<String> = tx
+        .prepare("PRAGMA table_info(reader_document_copies)")?
+        .query_map([], |r| r.get(1))?
+        .collect::<rusqlite::Result<_>>()?;
+    if !copy_columns.iter().any(|c| c == "byte_size") {
+        tx.execute_batch(
+            "ALTER TABLE reader_document_copies ADD COLUMN byte_size INTEGER NOT NULL DEFAULT 0; UPDATE reader_document_copies SET byte_size = length(CAST(content AS BLOB));",
+        )?;
+    }
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS reader_document_copies_library_byte_size ON reader_document_copies(library_id, byte_size)",
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -669,5 +681,74 @@ mod tests {
                 .exists([])
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn initialize_migrates_legacy_document_copies_and_backfills_byte_size_idempotently() {
+        let db = Connection::open_in_memory().unwrap();
+        let legacy_schema = include_str!("schema.sql").replace(
+            "      updated_at INTEGER NOT NULL, byte_size INTEGER NOT NULL DEFAULT 0,\n      PRIMARY KEY(library_id,path)",
+            "      updated_at INTEGER NOT NULL, PRIMARY KEY(library_id,path)",
+        );
+        db.execute_batch(&legacy_schema).unwrap();
+        db.execute(
+            "INSERT INTO users VALUES('owner','owner@example.test','unused')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO libraries VALUES('library','owner','Notes','notes',0,'now')",
+            [],
+        )
+        .unwrap();
+        let utf8_content = "# 标题\n你好😀 world";
+        db.execute(
+            "INSERT INTO reader_document_copies(library_id,path,content,base_hash,updated_at) VALUES('library','note.md',?,?,100)",
+            params![utf8_content, digest("base")],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO reader_document_copies(library_id,path,content,base_hash,updated_at) VALUES('library','empty.md','',?,101)",
+            params![digest("base")],
+        )
+        .unwrap();
+
+        let has_byte_size = |conn: &Connection| -> bool {
+            conn.prepare("PRAGMA table_info(reader_document_copies)")
+                .unwrap()
+                .query_map([], |r| r.get::<_, String>(1))
+                .unwrap()
+                .any(|col| col.unwrap() == "byte_size")
+        };
+        assert!(!has_byte_size(&db));
+
+        initialize(&db).unwrap();
+        initialize(&db).unwrap();
+
+        assert!(has_byte_size(&db));
+        assert!(
+            db.prepare(
+                "SELECT 1 FROM sqlite_master WHERE type='index' AND name='reader_document_copies_library_byte_size'",
+            )
+            .unwrap()
+            .exists([])
+            .unwrap()
+        );
+        let size_utf8: i64 = db
+            .query_row(
+                "SELECT byte_size FROM reader_document_copies WHERE library_id='library' AND path='note.md'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(size_utf8, utf8_content.len() as i64);
+        let size_empty: i64 = db
+            .query_row(
+                "SELECT byte_size FROM reader_document_copies WHERE library_id='library' AND path='empty.md'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(size_empty, 0);
     }
 }

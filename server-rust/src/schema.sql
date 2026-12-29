@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS reader_annotations(
 CREATE TABLE IF NOT EXISTS reader_document_copies(
       library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
       path TEXT NOT NULL, content TEXT NOT NULL, base_hash TEXT NOT NULL,
-      updated_at INTEGER NOT NULL, PRIMARY KEY(library_id,path)
+      updated_at INTEGER NOT NULL, byte_size INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(library_id,path)
     );
 
       CREATE TABLE IF NOT EXISTS user_secrets (
