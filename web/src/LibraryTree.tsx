@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   ChevronRight,
   FileCode2,
@@ -137,22 +137,31 @@ function TreeFolder({
   reveal = false,
   locate = 0,
 }: Omit<Parameters<typeof Tree>[0], 'nodes'> & { node: TreeNode }) {
+  const childrenId = useId();
   const containsActive = !!active?.startsWith(node.path + '/');
   const [open, setOpen] = useState(containsActive);
+  const isOpen = open || reveal;
   useEffect(() => {
     if (containsActive) setOpen(true);
   }, [active, containsActive, locate]);
   return (
-    <details
-      open={open || reveal}
-      onToggle={(event) => {
-        if (!reveal) setOpen(event.currentTarget.open);
-      }}
-    >
-      <summary style={{ paddingLeft: 12 + Math.min(depth, 5) * 14 }} title={node.path}>
-        <ChevronRight size={13} />
-        <Folder size={15} />
-        <span>{node.name}</span>
+    <div className="tree-folder">
+      <div className="tree-folder-row">
+        <button
+          type="button"
+          className="tree-folder-toggle"
+          aria-expanded={isOpen}
+          aria-controls={childrenId}
+          style={{ paddingLeft: 12 + Math.min(depth, 5) * 14 }}
+          title={node.path}
+          onClick={() => {
+            if (!reveal) setOpen((current) => !current);
+          }}
+        >
+          <ChevronRight size={13} aria-hidden="true" />
+          <Folder size={15} aria-hidden="true" />
+          <span>{node.name}</span>
+        </button>
         {onImport && (
           <button
             type="button"
@@ -160,30 +169,28 @@ function TreeFolder({
             aria-label={`导入文件到 ${node.path}`}
             title="导入到此文件夹"
             disabled={importDisabled}
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              onImport(node.path);
-            }}
+            onClick={() => onImport(node.path)}
           >
-            <UploadCloud size={15} />
+            <UploadCloud size={15} aria-hidden="true" />
           </button>
         )}
-      </summary>
-      {(open || reveal) && (
-        <Tree
-          nodes={node.children}
-          active={active}
-          onOpen={onOpen}
-          onDelete={onDelete}
-          onImport={onImport}
-          importDisabled={importDisabled}
-          deleteDisabled={deleteDisabled}
-          depth={depth + 1}
-          reveal={reveal}
-          locate={locate}
-        />
-      )}
-    </details>
+      </div>
+      <div id={childrenId} className="tree-folder-children" hidden={!isOpen}>
+        {isOpen && (
+          <Tree
+            nodes={node.children}
+            active={active}
+            onOpen={onOpen}
+            onDelete={onDelete}
+            onImport={onImport}
+            importDisabled={importDisabled}
+            deleteDisabled={deleteDisabled}
+            depth={depth + 1}
+            reveal={reveal}
+            locate={locate}
+          />
+        )}
+      </div>
+    </div>
   );
 }

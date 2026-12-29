@@ -264,3 +264,53 @@ test('an older server cannot fall back to replacing the project during tree impo
   expect((await manifest(page)).library.revision).toBe(library.revision);
   expect(legacyWrites).toBe(0);
 });
+
+test('folder toggle and import buttons are sibling controls with full keyboard operability', async ({
+  page,
+  isMobile,
+}) => {
+  await open(page, isMobile);
+  const tree = page.locator('.tree');
+  await expect(tree.locator('summary, details')).toHaveCount(0);
+  const nestedInteractive = await tree.evaluate(
+    (root) =>
+      root.querySelectorAll(
+        'button button, button a[href], button summary, summary button, a[href] button',
+      ).length,
+  );
+  expect(nestedInteractive).toBe(0);
+
+  const mathToggle = tree.locator('.tree-folder-toggle').filter({ hasText: /^数学$/ });
+  const mathImport = tree.getByRole('button', { name: '导入文件到 课程/数学', exact: true });
+  await expect(mathToggle).toHaveAttribute('aria-expanded', 'false');
+  const controlsId = await mathToggle.getAttribute('aria-controls');
+  expect(controlsId).toBeTruthy();
+  await expect(page.locator(`[id="${controlsId}"]`)).toBeHidden();
+  await expect(tree.locator('.tree-file').filter({ hasText: 'readme.md' })).toHaveCount(0);
+
+  await mathToggle.focus();
+  await expect(mathToggle).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(mathToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(tree.locator('.tree-file').filter({ hasText: 'readme.md' })).toBeVisible();
+
+  await page.keyboard.press('Space');
+  await expect(mathToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(tree.locator('.tree-file').filter({ hasText: 'readme.md' })).toHaveCount(0);
+
+  await page.keyboard.press('Tab');
+  await expect(mathImport).toBeFocused();
+  await page.keyboard.press('Enter');
+  const form = modal(page);
+  await expect(form).toBeVisible();
+  await expect(form.getByLabel('导入文件夹', { exact: true })).toHaveValue('课程/数学');
+  await expect(mathToggle).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
+
+  await page.getByLabel('筛选文件').fill('readme');
+  await expect(mathToggle).toHaveAttribute('aria-expanded', 'true');
+  await mathToggle.click();
+  await expect(mathToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(tree.locator('.tree-file').filter({ hasText: 'readme.md' })).toBeVisible();
+});

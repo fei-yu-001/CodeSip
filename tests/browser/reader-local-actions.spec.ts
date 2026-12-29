@@ -158,16 +158,16 @@ test('directory mounts only opened branches and preserves manual collapse across
 }, info) => {
   test.skip(info.project.name !== 'desktop');
   await openNote(page);
-  const other = page
-    .locator('.tree details')
-    .filter({ has: page.locator(':scope > summary', { hasText: '其他' }) });
-  await expect(other).not.toHaveAttribute('open', '');
+  const other = page.locator('.tree .tree-folder-toggle').filter({ hasText: '其他' });
+  await expect(other).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.tree').getByText('深层', { exact: true })).toHaveCount(0);
-  await other.locator(':scope > summary > span').click();
+  await other.click();
+  await expect(other).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('.tree').getByText('深层', { exact: true })).toBeVisible();
-  await other.locator(':scope > summary > span').click();
+  await other.click();
+  await expect(other).toHaveAttribute('aria-expanded', 'false');
   await reader(page).getByRole('button', { name: '阅读设置' }).click();
-  await expect(other).not.toHaveAttribute('open', '');
+  await expect(other).toHaveAttribute('aria-expanded', 'false');
 });
 test('a stale AI preview cannot overwrite a newer local edit', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop');

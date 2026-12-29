@@ -41,7 +41,7 @@ test('source import, search, note images/links, offline reload and liquid contro
   await page.getByRole('button', { name: '导入并开始阅读' }).click();
   await expect(page.getByRole('heading', { name: 'Project', exact: true })).toBeVisible();
   if (info.project.name === 'mobile') await page.getByRole('button', { name: '打开目录' }).click();
-  await page.locator('summary').filter({ hasText: /^src/ }).click();
+  await page.locator('.tree-folder-toggle').filter({ hasText: /^src/ }).click();
   await page.getByRole('button', { name: 'brew.ts', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('export function brew');
   expect(await page.locator('.cm-content').getAttribute('contenteditable')).toBe('false');

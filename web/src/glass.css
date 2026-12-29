@@ -344,7 +344,7 @@ textarea::placeholder {
   font-size: 12px;
 }
 .tree-file,
-.tree summary {
+.tree-folder-toggle {
   font-size: 12px;
   min-height: 36px;
 }
@@ -788,7 +788,7 @@ textarea::placeholder {
     background: var(--panel);
   }
   .file-panel .tree-file,
-  .file-panel .tree summary {
+  .file-panel .tree-folder-toggle {
     min-height: 44px;
     font-size: 13px;
   }

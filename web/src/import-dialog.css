@@ -61,8 +61,18 @@
 }
 
 .tree-folder-import {
-  margin-inline-start: auto;
-  flex: 0 0 auto;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  margin-right: 6px;
+  color: var(--text-secondary);
+}
+@media (max-width: 760px) {
+  .tree-folder-import {
+    flex-basis: 40px;
+    width: 40px;
+    height: 40px;
+  }
 }
 
 .lan-sync {
