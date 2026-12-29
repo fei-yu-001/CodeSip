@@ -291,7 +291,7 @@ test('Markdown annotation strips sit directly under their paragraph and expand i
       selection.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));
     });
-  await reader(page).getByRole('button', { name: '批注', exact: true }).click();
+  await reader(page).getByRole('button', { name: '选段批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('段落旁的理解');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await expect(reader(page).locator('[data-reading-reference]')).toContainText(

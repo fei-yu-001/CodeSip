@@ -4,7 +4,7 @@ const origin = 'http://127.0.0.1:4319';
 async function login(page: Page) {
   await page.goto('/');
   const setup = (await (await page.request.get('/api/status')).json()).needsSetup;
-  await page.getByRole('button', { name: '账号与退出', exact: true }).click();
+  await page.getByRole('button', { name: '账号与退出' }).click();
   await page.getByRole('dialog', { name: '当前账号', exact: true })
     .getByRole('button', { name: '连接同步服务器', exact: true })
     .click();

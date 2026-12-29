@@ -234,7 +234,7 @@ test('annotation draft and selected markdown survive opening chat; a reply never
     'true',
   );
   await selectText(page, '.markdown-content p');
-  await panel(page).getByRole('button', { name: '批注', exact: true }).click();
+  await panel(page).getByRole('button', { name: '选段批注', exact: true }).click();
   const annotation = page.getByRole('dialog', { name: '添加批注', exact: true });
   await annotation.getByRole('textbox', { name: '批注内容' }).fill('我的原始理解');
   await annotation.getByRole('button', { name: '保存批注', exact: true }).click();

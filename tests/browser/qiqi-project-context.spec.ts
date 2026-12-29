@@ -156,7 +156,7 @@ for (const width of [373, 412, 1440]) {
           .evaluate((el) => el.scrollTop),
       )
       .toBeGreaterThan(0);
-    await page.getByRole('button', { name: '展开阅读助手', exact: true }).click();
+    await page.getByRole('button', { name: '展开阅读助手' }).click();
     await expect(chat(page)).toBeVisible();
     await chat(page).getByRole('button', { name: '关闭阅读助手', exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(

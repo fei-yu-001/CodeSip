@@ -12,7 +12,7 @@ import { zipSync, strToU8 } from 'fflate';
 async function syncNow(page: Page) {
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   await (await readerControl(page, '同步')).click();
-  await expect(page.getByRole('button', { name: '同步中', exact: true })).toHaveCount(0, {
+  await expect(page.getByRole('button', { name: /^(?:同步中|正在同步)$/ })).toHaveCount(0, {
     timeout: 30000,
   });
 }
@@ -450,9 +450,9 @@ test('account dialog and refresh feedback replace window.confirm and provide act
     await route.continue();
   });
   await (await readerControl(page, '同步')).click();
-  await expect(page.getByRole('button', { name: '同步中', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^(?:同步中|正在同步)$/ })).toBeDisabled();
   await expect(
-    page.getByRole('button', { name: '同步中', exact: true }).locator('svg'),
+    page.getByRole('button', { name: /^(?:同步中|正在同步)$/ }).locator('svg'),
   ).toHaveClass(/spin/);
   release();
   await expect(page.locator('.toast')).toContainText('同步完成');
@@ -596,7 +596,7 @@ test('server annotations reach a new device, failed saves stay local and open-ed
     });
     expect(update.ok()).toBeTruthy();
     releaseSnapshot();
-    await expect(page.getByRole('button', { name: '同步中', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(?:同步中|正在同步)$/ })).toHaveCount(0);
     await page.unroute(`**/api/libraries/${lib.id}/reader-state`);
     await expect(page.locator('.reader-panel:not([hidden]) .annotation-pill')).toContainText(
       '另一台设备的新版本',

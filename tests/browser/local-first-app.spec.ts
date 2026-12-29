@@ -24,13 +24,13 @@ const byosCookies: string[] = [];
 test.use({ serviceWorkers: 'block' });
 
 async function openAccount(page: import('@playwright/test').Page) {
-  const sidebarAccount = page.getByRole('button', { name: '账号与退出', exact: true });
+  const sidebarAccount = page.getByRole('button', { name: '账号与退出' });
   if (await sidebarAccount.isVisible().catch(() => false)) {
     await sidebarAccount.click();
     return;
   }
   await page.getByRole('button', { name: '阅读工具', exact: true }).click();
-  await page.getByRole('button', { name: '账号与退出', exact: true }).click();
+  await page.getByRole('button', { name: '账号与退出' }).click();
 }
 
 test.beforeEach(async ({ page }) => {
