@@ -207,14 +207,266 @@ pub fn put_copy(db: &Connection, uid: &str, lib: &str, input: &Value) -> Result<
             "文档已在其他设备修改，请选择要保留的版本",
         ));
     }
-    let used:i64=tx.query_row("SELECT coalesce(sum(length(CAST(c.content AS BLOB))),0) FROM reader_document_copies c JOIN libraries l ON l.id=c.library_id WHERE l.user_id=?",[uid],|r|r.get(0))?;
-    if used - old["content"].as_str().unwrap_or("").len() as i64 + content.len() as i64
-        > 32 * 1024 * 1024
-    {
+    let used: i64 = tx.query_row(
+        "SELECT coalesce(sum(c.byte_size),0) FROM reader_document_copies c JOIN libraries l ON l.id=c.library_id WHERE l.user_id=?",
+        [uid],
+        |r| r.get(0),
+    )?;
+    let byte_size = content.len() as i64;
+    if used - old["content"].as_str().unwrap_or("").len() as i64 + byte_size > 32 * 1024 * 1024 {
         return Err(ApiError::new(413, "已保存的编辑版本超过账号空间限制"));
     }
     let updated = db::now().max(old["updatedAt"].as_i64().unwrap_or(0) + 1);
-    tx.execute("INSERT INTO reader_document_copies(library_id,path,content,base_hash,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(library_id,path) DO UPDATE SET content=excluded.content,base_hash=excluded.base_hash,updated_at=excluded.updated_at",params![lib,path,content,base,updated])?;
+    tx.execute(
+        "INSERT INTO reader_document_copies(library_id,path,content,base_hash,updated_at,byte_size) VALUES(?,?,?,?,?,?) ON CONFLICT(library_id,path) DO UPDATE SET content=excluded.content,base_hash=excluded.base_hash,updated_at=excluded.updated_at,byte_size=excluded.byte_size",
+        params![lib, path, content, base, updated, byte_size],
+    )?;
     tx.commit()?;
     Ok(json!({"copy":{"path":path,"content":content,"baseHash":base,"updatedAt":updated}}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup_notes_db() -> db::Pool {
+        let pool = db::Pool::open(":memory:").unwrap();
+        let db = pool.get();
+        db.execute(
+            "INSERT INTO users VALUES('owner','owner@example.test','unused')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO libraries VALUES('lib1','owner','Notes 1','notes',0,'now')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO libraries VALUES('lib2','owner','Notes 2','notes',0,'now')",
+            [],
+        )
+        .unwrap();
+        for (lib, path) in [
+            ("lib1", "a.md"),
+            ("lib1", "b.md"),
+            ("lib2", "c.md"),
+        ] {
+            let content = b"# base";
+            db.execute(
+                "INSERT INTO files VALUES(?,?,?,?,?,?,?)",
+                params![
+                    lib,
+                    path,
+                    db::digest(content),
+                    content.len() as i64,
+                    true,
+                    "text/markdown",
+                    content.as_slice(),
+                ],
+            )
+            .unwrap();
+        }
+        drop(db);
+        pool
+    }
+
+    #[test]
+    fn quota_query_uses_covering_index() {
+        let pool = setup_notes_db();
+        let db = pool.get();
+        let plan: Vec<String> = db
+            .prepare(
+                "EXPLAIN QUERY PLAN SELECT coalesce(sum(c.byte_size),0) FROM reader_document_copies c JOIN libraries l ON l.id=c.library_id WHERE l.user_id=?",
+            )
+            .unwrap()
+            .query_map(["owner"], |r| r.get(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let joined = plan.join("\n");
+        assert!(
+            joined.contains("USING INDEX library_owner"),
+            "expected USING INDEX library_owner in plan:\n{joined}"
+        );
+        assert!(
+            joined.contains("COVERING INDEX reader_document_copies_library_byte_size"),
+            "expected COVERING INDEX reader_document_copies_library_byte_size in plan:\n{joined}"
+        );
+    }
+
+    #[test]
+    fn put_copy_enforces_quota_boundaries_with_utf8_and_updates_byte_size() {
+        let pool = setup_notes_db();
+        let db = pool.get();
+        let base_hash = db::digest(b"# base");
+        let limit: i64 = 32 * 1024 * 1024;
+        // Seed lib2/c.md close to the 32 MB quota so we can test exact boundary arithmetic.
+        let seeded_bytes = limit - 12;
+        db.execute(
+            "INSERT INTO reader_document_copies(library_id,path,content,base_hash,updated_at,byte_size) VALUES('lib2','c.md','placeholder',?,10,?)",
+            params![base_hash, seeded_bytes],
+        )
+        .unwrap();
+
+        // Multi-byte UTF-8: 4 Chinese characters = 12 bytes -> hits exact 32 MB boundary (HTTP 200).
+        let exact = "你好世界";
+        assert_eq!(exact.len(), 12);
+        let saved = put_copy(
+            &db,
+            "owner",
+            "lib1",
+            &json!({
+                "path": "a.md",
+                "content": exact,
+                "baseHash": base_hash,
+                "expectedUpdatedAt": null,
+            }),
+        )
+        .unwrap();
+        let updated_at = saved["copy"]["updatedAt"].as_i64().unwrap();
+        let stored_size: i64 = db
+            .query_row(
+                "SELECT byte_size FROM reader_document_copies WHERE library_id='lib1' AND path='a.md'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored_size, 12);
+
+        // Growing by 1 byte exceeds 32 MB -> 413.
+        let err = put_copy(
+            &db,
+            "owner",
+            "lib1",
+            &json!({
+                "path": "a.md",
+                "content": format!("{exact}!"),
+                "baseHash": base_hash,
+                "expectedUpdatedAt": updated_at,
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(err.0, 413);
+
+        // Adding another file with 1 byte also exceeds 32 MB -> 413.
+        let err_other = put_copy(
+            &db,
+            "owner",
+            "lib1",
+            &json!({
+                "path": "b.md",
+                "content": "x",
+                "baseHash": base_hash,
+                "expectedUpdatedAt": null,
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(err_other.0, 413);
+
+        // Shrinking a.md from 12 bytes to 3 bytes frees 9 bytes and updates byte_size.
+        let shrunk = put_copy(
+            &db,
+            "owner",
+            "lib1",
+            &json!({
+                "path": "a.md",
+                "content": "你",
+                "baseHash": base_hash,
+                "expectedUpdatedAt": updated_at,
+            }),
+        )
+        .unwrap();
+        assert!(shrunk["copy"]["updatedAt"].as_i64().unwrap() > updated_at);
+        let shrunk_size: i64 = db
+            .query_row(
+                "SELECT byte_size FROM reader_document_copies WHERE library_id='lib1' AND path='a.md'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(shrunk_size, 3);
+
+        // Now b.md can use the freed 9 bytes, but 10 bytes fails with 413.
+        let err_ten = put_copy(
+            &db,
+            "owner",
+            "lib1",
+            &json!({
+                "path": "b.md",
+                "content": "0123456789",
+                "baseHash": base_hash,
+                "expectedUpdatedAt": null,
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(err_ten.0, 413);
+
+        put_copy(
+            &db,
+            "owner",
+            "lib1",
+            &json!({
+                "path": "b.md",
+                "content": "123456789",
+                "baseHash": base_hash,
+                "expectedUpdatedAt": null,
+            }),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn deleting_library_cascades_copies_and_frees_quota() {
+        let pool = setup_notes_db();
+        let db = pool.get();
+        let base_hash = db::digest(b"# base");
+        let limit: i64 = 32 * 1024 * 1024;
+        db.execute(
+            "INSERT INTO reader_document_copies(library_id,path,content,base_hash,updated_at,byte_size) VALUES('lib2','c.md','placeholder',?,10,?)",
+            params![base_hash, limit],
+        )
+        .unwrap();
+
+        // Account is at 32 MB, so saving a new copy in lib1 fails with 413.
+        let err = put_copy(
+            &db,
+            "owner",
+            "lib1",
+            &json!({
+                "path": "a.md",
+                "content": "hello",
+                "baseHash": base_hash,
+                "expectedUpdatedAt": null,
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(err.0, 413);
+
+        // Deleting lib2 cascades to reader_document_copies and immediately frees quota.
+        db.execute("DELETE FROM libraries WHERE id='lib2'", [])
+            .unwrap();
+        let remaining: i64 = db
+            .query_row(
+                "SELECT count(*) FROM reader_document_copies WHERE library_id='lib2'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(remaining, 0);
+
+        let saved = put_copy(
+            &db,
+            "owner",
+            "lib1",
+            &json!({
+                "path": "a.md",
+                "content": "hello",
+                "baseHash": base_hash,
+                "expectedUpdatedAt": null,
+            }),
+        )
+        .unwrap();
+        assert_eq!(saved["copy"]["content"], "hello");
+    }
 }
