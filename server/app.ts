@@ -79,6 +79,7 @@ export async function buildApp(options: AppOptions) {
       .header('X-Content-Type-Options', 'nosniff')
       .header('Referrer-Policy', 'same-origin')
       .header('X-Frame-Options', isWidgetSandbox ? 'SAMEORIGIN' : 'DENY');
+    if (isWidgetSandbox) reply.header('Cross-Origin-Opener-Policy', 'same-origin');
     if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
     if (
       ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
@@ -414,7 +415,7 @@ export async function buildApp(options: AppOptions) {
         reply.header(
           'Content-Security-Policy',
           isWidgetSandbox
-            ? "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            ? "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
             : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
         );
       }

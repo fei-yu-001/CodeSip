@@ -50,7 +50,7 @@ export function localAsset(request: WebResourceRequest, context: common.UIAbilit
   const widgetSandbox = NETWORK_ENABLED && path === 'widget-sandbox.html';
   const response = new WebResourceResponse();
   const policy = widgetSandbox
-    ? "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+    ? "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
     : packagedReader
       ? "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'none'; connect-src 'none'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
       : NETWORK_ENABLED
