@@ -6,7 +6,7 @@ import type {
   User,
 } from '../../shared/types';
 import { api } from './data/http';
-import { cached, save } from './data/localCache';
+import { cached, cachedKeysByPrefix, save } from './data/localCache';
 import { cachedLibraries, downloadLibrary, manifestKey } from './data/libraryRepository';
 import { sessionSignal } from './data/session';
 import {
@@ -46,6 +46,11 @@ export function synchronizeLibraryData(
         (await api<{ libraries: Library[] }>('/libraries', { signal })).libraries,
       localLibraries: async () => (await cachedLibraries(user)) || [],
       saved: async (id) => !!(await cached<Manifest>(manifestKey(user, id))),
+      savedIds: async () => {
+        const prefix = `${user.id}:manifest:`;
+        const keys = await cachedKeysByPrefix(prefix);
+        return new Set(keys.map((key) => key.slice(prefix.length)));
+      },
       pendingLibraries: () =>
         [...readerIdentities('annotations', user.id), ...documentIdentities(user.id)].map(
           (identity) => identity.libraryId,

@@ -12,6 +12,9 @@ import { readerIdentities, readerKey } from './readerIdentity';
 import { annotationStore } from './annotationSync';
 import { documentIdentities, documentStore } from './documentStore';
 import { base64ToBytes } from './mobile/filePolicy';
+import { runWithConcurrency } from './sync/concurrency';
+
+const LAN_PULL_CONCURRENCY = 4;
 
 export interface LanPairing {
   protocol?: 'https' | 'http';
@@ -316,19 +319,38 @@ export async function pullLanLibrary(
     reused.add(path);
     return false;
   });
-  const incoming: LocalImportFile[] = [];
+  const incoming = new Array<LocalImportFile>(downloads.length);
   let added = 0;
   let updated = 0;
-  for (const file of downloads) {
-    signal?.throwIfAborted();
-    const bytes = await client.file(file.path, signal);
-    if (bytes.byteLength !== file.size) throw new Error('文件大小与电脑不一致，请重试');
-    const described = await describeLocalFile(file.path, bytes);
-    if (described.entry.hash !== file.hash) throw new Error('文件校验失败，请重试');
-    incoming.push(described);
-    if (localByPath.has(file.path)) updated++;
-    else added++;
-    onProgress?.(incoming.length, downloads.length);
+  let completed = 0;
+  const controller = new AbortController();
+  const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  try {
+    await runWithConcurrency(
+      downloads,
+      LAN_PULL_CONCURRENCY,
+      async (file, index) => {
+        try {
+          combined.throwIfAborted();
+          const bytes = await client.file(file.path, combined);
+          combined.throwIfAborted();
+          if (bytes.byteLength !== file.size) throw new Error('文件大小与电脑不一致，请重试');
+          const described = await describeLocalFile(file.path, bytes);
+          combined.throwIfAborted();
+          if (described.entry.hash !== file.hash) throw new Error('文件校验失败，请重试');
+          incoming[index] = described;
+          if (localByPath.has(file.path)) updated++;
+          else added++;
+          onProgress?.(++completed, downloads.length);
+        } catch (error) {
+          controller.abort(error);
+          throw error;
+        }
+      },
+      combined,
+    );
+  } catch (error) {
+    throw controller.signal.reason ?? error;
   }
   signal?.throwIfAborted();
   const { library } = await commitLocalImport(
@@ -411,6 +433,7 @@ export async function pushLanChanges(
   }
   const copies = collectLanCopies(user.id, libraryId, paths);
   const branches: string[] = [];
+  const fastForwards: Array<{ copy: ReaderDocumentCopy; merged: LocalImportFile }> = [];
   let edits = 0;
   for (const copy of copies) {
     signal?.throwIfAborted();
@@ -420,18 +443,30 @@ export async function pushLanChanges(
       branches.push(result.path);
     } else if (result.mode === 'fast-forward' && result.path === path) {
       const merged = await describeLocalFile(path, new TextEncoder().encode(content));
-      const committed = await commitLocalImport(
-        user, { name: library.name, kind: 'notes', files: [merged] },
-        { libraryId, expectedRevision: library.revision, conflicts: 'overwrite' },
-      );
-      library = committed.library;
-      const store = documentStore({ userId: user.id, libraryId, path });
-      store.acknowledgeLanMerge(copy, merged.entry.hash);
-      await drainNativeWrites();
+      fastForwards.push({ copy, merged });
     } else {
       throw new Error('编辑版回执无效，已保留本机编辑版');
     }
     edits++;
+  }
+  if (fastForwards.length) {
+    signal?.throwIfAborted();
+    const committed = await commitLocalImport(
+      user,
+      { name: library.name, kind: 'notes', files: fastForwards.map((item) => item.merged) },
+      { libraryId, expectedRevision: library.revision, conflicts: 'overwrite' },
+    );
+    library = committed.library;
+    let acknowledged = false;
+    try {
+      for (const { copy, merged } of fastForwards) {
+        const store = documentStore({ userId: user.id, libraryId, path: copy.path });
+        store.acknowledgeLanMerge(copy, merged.entry.hash);
+        acknowledged = true;
+      }
+    } finally {
+      if (acknowledged) await drainNativeWrites();
+    }
   }
   return { annotations: written, edits, branches };
 }

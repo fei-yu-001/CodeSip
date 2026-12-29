@@ -7,6 +7,9 @@ import type {
 } from '../../../shared/types';
 import { HttpError } from '../data/http';
 import { cloudLibrary, uniqueLibraries, type LibraryListing } from '../data/libraryCatalog';
+import { runWithConcurrency } from './concurrency';
+
+const LIBRARY_SYNC_CONCURRENCY = 2;
 
 export type SyncStage = 'manifest' | 'annotations' | 'documents' | 'reader-state' | 'files';
 export interface SyncFailure {
@@ -32,6 +35,7 @@ export interface LibrarySyncPorts {
   list(signal: AbortSignal): Promise<Library[]>;
   localLibraries(): Promise<LibraryListing[]>;
   saved(id: string): Promise<boolean>;
+  savedIds?(): Promise<ReadonlySet<string> | string[]>;
   pendingLibraries(): string[];
   manifest(id: string, signal: AbortSignal): Promise<Manifest>;
   annotations(id: string, signal: AbortSignal): Promise<void>;
@@ -77,6 +81,18 @@ export async function runLibrarySync({
   const local = uniqueLibraries(await ports.localLibraries());
   check();
   const pending = new Set(ports.pendingLibraries());
+  let savedSetPromise: Promise<ReadonlySet<string>> | undefined;
+  const isSaved = async (id: string) => {
+    if (ports.savedIds) {
+      savedSetPromise ??= Promise.resolve(ports.savedIds()).then((ids) =>
+        ids instanceof Set ? ids : new Set(ids),
+      );
+      const savedSet = await savedSetPromise;
+      check();
+      return savedSet.has(id);
+    }
+    return ports.saved(id);
+  };
   const targets = [];
   for (const library of libraries) {
     check();
@@ -84,37 +100,48 @@ export async function runLibrarySync({
       // An open reader sets priority, not the scope of other saved projects.
       onlyIds
         ? onlyIds.includes(library.id)
-        : library.id === currentId || pending.has(library.id) || (await ports.saved(library.id))
+        : library.id === currentId || pending.has(library.id) || (await isSaved(library.id))
     )
       targets.push(library);
   }
   targets.sort((a, b) => Number(b.id === currentId) - Number(a.id === currentId));
-  const projects: LibrarySyncResult[] = [];
+  const projects: LibrarySyncResult[] = targets.map((library) => ({
+    libraryId: library.id,
+    libraryName: library.name,
+    failures: [],
+  }));
   const failedFiles = new Set<string>();
   const downloaded = new Map<string, Library>();
-  for (const [index, library] of targets.entries()) {
+  let fatalError: unknown;
+  const checkFatal = () => {
     check();
+    if (fatalError !== undefined) throw fatalError;
+  };
+  const syncLibrary = async (library: LibraryListing, index: number) => {
+    checkFatal();
     progress(`同步项目 ${index + 1}/${targets.length} · ${library.name}`);
-    const project: LibrarySyncResult = {
-      libraryId: library.id,
-      libraryName: library.name,
-      failures: [],
-    };
-    projects.push(project);
+    const project = projects[index];
     // A feature failure is retained in its result. Cancellation and authentication
     // failures stop the whole run; ordinary errors do not skip unrelated work.
     const task = async <T>(
       stage: SyncStage,
       operation: () => Promise<T> | T,
     ): Promise<{ value: T } | undefined> => {
-      check();
+      checkFatal();
       try {
         const value = await operation();
-        check();
+        checkFatal();
         return { value };
       } catch (error) {
-        check();
-        if (error instanceof HttpError && error.status === 401) throw error;
+        if (signal.aborted) {
+          fatalError ??= signal.reason;
+          throw signal.reason;
+        }
+        if (error instanceof HttpError && error.status === 401) {
+          fatalError ??= error;
+          throw error;
+        }
+        if (fatalError !== undefined) throw fatalError;
         project.failures.push({
           libraryId: library.id,
           libraryName: library.name,
@@ -123,36 +150,67 @@ export async function runLibrarySync({
         });
       }
     };
-    const manifest = await task('manifest', async () => {
+    const manifestPromise = task('manifest', async () => {
       const value = await ports.manifest(library.id, signal);
       if (value.library.id !== library.id) throw new Error('项目目录不匹配，已有本机存档保留');
       return value;
     });
     // Pushes use each record's saved base version, independently of source files.
-    await task('annotations', () => ports.annotations(library.id, signal));
-    await task('documents', () => ports.documents(library.id, signal));
-    const state = await task('reader-state', () => ports.readerState(library.id, signal));
-    if (state) {
-      const annotations = await task('annotations', () =>
-        ports.mergeAnnotations(library.id, state.value.annotations),
+    const annotationsPromise = task('annotations', () => ports.annotations(library.id, signal));
+    const documentsPromise = task('documents', () => ports.documents(library.id, signal));
+    const filesBranch = (async () => {
+      const manifest = await manifestPromise;
+      if (manifest) {
+        const files = await task('files', () =>
+          ports.files(
+            manifest.value,
+            (done, total) => progress(`项目 ${index + 1}/${targets.length} · ${done}/${total}`),
+            signal,
+          ),
+        );
+        if (!files) failedFiles.add(library.id);
+        else downloaded.set(library.id, manifest.value.library);
+      } else failedFiles.add(library.id);
+    })();
+    const readerStateBranch = (async () => {
+      const uploadResults = await Promise.allSettled([annotationsPromise, documentsPromise]);
+      const uploadFailure = uploadResults.find(
+        (result): result is PromiseRejectedResult => result.status === 'rejected',
       );
-      const documents = await task('documents', () =>
-        ports.mergeDocuments(library.id, state.value.copies),
-      );
-      if (annotations && documents)
-        await task('reader-state', () => ports.markSnapshot(library.id));
-    }
-    if (manifest) {
-      const files = await task('files', () =>
-        ports.files(
-          manifest.value,
-          (done, total) => progress(`项目 ${index + 1}/${targets.length} · ${done}/${total}`),
-          signal,
-        ),
-      );
-      if (!files) failedFiles.add(library.id);
-      else downloaded.set(library.id, manifest.value.library);
-    } else failedFiles.add(library.id);
+      if (uploadFailure) throw fatalError ?? uploadFailure.reason;
+      const state = await task('reader-state', () => ports.readerState(library.id, signal));
+      if (state) {
+        const annotations = await task('annotations', () =>
+          ports.mergeAnnotations(library.id, state.value.annotations),
+        );
+        const documents = await task('documents', () =>
+          ports.mergeDocuments(library.id, state.value.copies),
+        );
+        if (annotations && documents)
+          await task('reader-state', () => ports.markSnapshot(library.id));
+      }
+    })();
+    const branchResults = await Promise.allSettled([filesBranch, readerStateBranch]);
+    const branchFailure = branchResults.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    );
+    if (branchFailure) throw fatalError ?? branchFailure.reason;
+  };
+  if (currentId && targets[0]?.id === currentId) {
+    await syncLibrary(targets[0], 0);
+    await runWithConcurrency(
+      targets.slice(1),
+      LIBRARY_SYNC_CONCURRENCY,
+      (library, offset) => syncLibrary(library, offset + 1),
+      signal,
+    );
+  } else {
+    await runWithConcurrency(
+      targets,
+      LIBRARY_SYNC_CONCURRENCY,
+      (library, index) => syncLibrary(library, index),
+      signal,
+    );
   }
   check();
   const failures = projects.flatMap((project) => project.failures);
@@ -160,7 +218,7 @@ export async function runLibrarySync({
   const missing: LibraryListing[] = [];
   for (const library of local) {
     check();
-    if (!remoteIds.has(library.id) && (pending.has(library.id) || (await ports.saved(library.id))))
+    if (!remoteIds.has(library.id) && (pending.has(library.id) || (await isSaved(library.id))))
       missing.push({ ...library, localOnly: true });
   }
   check();

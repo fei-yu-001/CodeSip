@@ -61,29 +61,32 @@ test.afterEach(() => {
 });
 test('canceling annotation upload aborts the request, keeps uncertain drafts and skips the next item', async () => {
   const store = annotationStore(readerKey('annotations', identity), identity, () => {});
-  for (const item of [annotation('a'), annotation('b')])
+  for (const item of ['a', 'b', 'c', 'd', 'e'].map(annotation))
     store.persist([item], { type: 'save', item });
   const started = gate();
   const controller = new AbortController();
-  let requests = 0,
-    requestSignal: AbortSignal | undefined;
+  let requests = 0;
+  const requestSignals: AbortSignal[] = [];
   globalThis.fetch = async (_url, init) => {
     requests++;
-    requestSignal = init?.signal as AbortSignal;
-    started.resolve();
+    const signal = init?.signal as AbortSignal;
+    requestSignals.push(signal);
+    if (requests === 4) started.resolve();
     return new Promise((_resolve, reject) =>
-      requestSignal!.addEventListener('abort', () => reject(requestSignal!.reason), { once: true }),
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
     );
   };
   const operation = syncLibraryAnnotations(identity.userId, identity.libraryId, controller.signal);
   await started.promise;
   controller.abort();
   await assert.rejects(operation, { name: 'AbortError' });
-  assert.equal(requestSignal?.aborted, true);
-  assert.equal(requests, 1);
-  assert.equal(store.getSnapshot().annotations.length, 2);
+  assert.equal(requestSignals.length, 4);
+  assert.ok(requestSignals.every((signal) => signal.aborted));
+  assert.equal(requests, 4);
+  assert.equal(store.getSnapshot().annotations.length, 5);
   assert.ok(store.getSnapshot().annotations.every((item) => item.syncStatus === 'pending'));
   assert.equal(store.getSnapshot().annotations[0].attempted, true);
+  assert.equal(store.getSnapshot().annotations[4].attempted, false);
   // The queue is usable on retry after a canceled operation.
   globalThis.fetch = async (_url, init) => {
     const data = JSON.parse(String(init?.body));
@@ -106,16 +109,19 @@ test('a late annotation response after cancellation cannot clear a pending draft
 });
 test('canceling a document upload preserves newer edits and prevents subsequent file uploads', async () => {
   const first = documentStore(identity);
-  const other = documentStore({ ...identity, path: 'second.md' });
+  const others = ['second.md', 'third.md', 'fourth.md', 'fifth.md'].map((path, index) => {
+    const store = documentStore({ ...identity, path });
+    store.change(`other draft ${index}`, String(index + 2).repeat(64));
+    return store;
+  });
   first.change('first draft', 'a'.repeat(64));
-  other.change('other draft', 'b'.repeat(64));
   const controller = new AbortController();
   const started = gate(),
     release = gate();
   let requests = 0;
   globalThis.fetch = async () => {
     requests++;
-    started.resolve();
+    if (requests === 4) started.resolve();
     await release.promise;
     return Response.json({
       copy: { path: identity.path, content: 'first draft', baseHash: 'a'.repeat(64), updatedAt: 2 },
@@ -131,9 +137,9 @@ test('canceling a document upload preserves newer edits and prevents subsequent 
   controller.abort();
   release.resolve();
   await assert.rejects(operation, { name: 'AbortError' });
-  assert.equal(requests, 1);
+  assert.equal(requests, 4);
   assert.equal(first.getSnapshot().draft?.content, 'newer draft while sending');
-  assert.equal(other.getSnapshot().draft?.content, 'other draft');
+  assert.equal(others[3].getSnapshot().draft?.content, 'other draft 3');
   assert.equal(first.getSnapshot().busy, false);
 });
 test('401 while recovering a document conflict propagates to the global sync session', async () => {
