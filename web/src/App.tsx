@@ -88,6 +88,8 @@ import { navigateHash, useDismissibleLayer } from './readerNavigation';
 import Modal from './Modal';
 import { useLibrarySync } from './useLibrarySync';
 import LibrarySyncStatus from './LibrarySyncStatus';
+import { searchOfflineLibrary } from './search/offlineSearch';
+import { isAbortError } from './search/offlineSearchCore';
 import './sync-setup.css';
 import ReaderWorkspace from './ReaderWorkspace';
 import MobileReaderToolbar from './MobileReaderToolbar';
@@ -281,6 +283,13 @@ export default function App() {
     };
   }, [notify]);
   const searchSeq = useRef(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const cancelSearch = useCallback(() => {
+    searchSeq.current++;
+    searchAbortRef.current?.abort();
+    searchAbortRef.current = null;
+    setSearchBusy(false);
+  }, []);
   const manifestSeq = useRef(0);
   const routeScopeRef = useRef({ kind: route.kind, id: route.id });
   routeScopeRef.current = { kind: route.kind, id: route.id };
@@ -302,6 +311,8 @@ export default function App() {
     if (previousUserId.current === user.id) return;
     previousUserId.current = user.id;
     if (!sessionSettled.current) return;
+    cancelSearch();
+    setResults(null);
     manifestSeq.current++;
     setManifest(undefined);
     setLibraries([]);
@@ -315,6 +326,8 @@ export default function App() {
   }, [boot]);
   const logoutLocal = useCallback(
     async (options: LogoutOptions = {}) => {
+      cancelSearch();
+      setResults(null);
       manifestSeq.current++;
       try {
         await logout(options);
@@ -326,7 +339,7 @@ export default function App() {
         location.hash = '';
       }
     },
-    [logout],
+    [cancelSearch, logout],
   );
   const handleError = useCallback(
     (error: unknown) => {
@@ -339,6 +352,7 @@ export default function App() {
   );
   useEffect(() => {
     const hash = () => {
+      cancelSearch();
       setRoute(readRoute());
       setShowGraph(false);
       setShowTree(false);
@@ -348,7 +362,13 @@ export default function App() {
     };
     window.addEventListener('hashchange', hash);
     return () => window.removeEventListener('hashchange', hash);
-  }, []);
+  }, [cancelSearch]);
+  useEffect(() => {
+    if (!showSearch) cancelSearch();
+  }, [showSearch, cancelSearch]);
+  useEffect(() => {
+    return () => cancelSearch();
+  }, [route.kind, route.id, cancelSearch]);
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.style.colorScheme = theme === 'warm-slate' ? 'dark' : 'light';
@@ -796,36 +816,30 @@ export default function App() {
   async function performSearch(event: FormEvent) {
     event.preventDefault();
     if (!route.id || !query.trim() || !user || !manifest) return;
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
     const seq = ++searchSeq.current;
     setSearchBusy(true);
     try {
       if (localMode || offline || offlineSaved) {
-        const matches: SearchResult[] = [];
-        for (const file of manifest.files.filter((f) => f.isText)) {
-          const body = await fileBlob(user, manifest.library.id, file, false)
-            .then((b) => b.text())
-            .catch(() => '');
-          const lines = body.split('\n');
-          const n = lines.findIndex((l) => l.toLowerCase().includes(query.toLowerCase()));
-          if (n >= 0 || file.path.toLowerCase().includes(query.toLowerCase()))
-            matches.push({
-              path: file.path,
-              line: Math.max(1, n + 1),
-              snippet: n >= 0 ? lines[n].trim().slice(0, 220) : file.path,
-            });
-          if (matches.length >= 60) break;
-        }
-        if (seq === searchSeq.current) setResults(matches);
+        const matches = await searchOfflineLibrary(user, manifest, query, controller.signal);
+        if (seq === searchSeq.current && !controller.signal.aborted) setResults(matches);
       } else {
         const data = await api<{ results: SearchResult[] }>(
           `/libraries/${route.id}/search?q=${encodeURIComponent(query)}`,
+          { signal: controller.signal },
         );
-        if (seq === searchSeq.current) setResults(data.results);
+        if (seq === searchSeq.current && !controller.signal.aborted) setResults(data.results);
       }
     } catch (e) {
+      if (controller.signal.aborted || isAbortError(e) || seq !== searchSeq.current) return;
       handleError(e);
     } finally {
-      if (seq === searchSeq.current) setSearchBusy(false);
+      if (seq === searchSeq.current) {
+        if (searchAbortRef.current === controller) searchAbortRef.current = null;
+        setSearchBusy(false);
+      }
     }
   }
   const requestDelete = (library: Library, file?: FileEntry) => {
@@ -845,6 +859,8 @@ export default function App() {
     try {
       if (localMode) {
         if (target.file) throw new Error('本机文件删除暂不可用，请删除整个资料库后重新导入');
+        cancelSearch();
+        setResults(null);
         await removeLibraryCache(user!, id);
         removeLibraryReaderData(user!.id, id);
         setLibraries((current) => current.filter((library) => library.id !== id));
@@ -868,7 +884,7 @@ export default function App() {
             .then(() => undefined);
       if (generation !== cacheGeneration()) return;
       if (routeScopeRef.current.id === id) manifestSeq.current++;
-      searchSeq.current++;
+      cancelSearch();
       setResults(null);
       let localError = false;
       if (updated && target.file) {
