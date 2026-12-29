@@ -47,6 +47,29 @@ fn auth_route(path: &str) -> bool {
         "/api/auth/setup" | "/api/auth/login" | "/api/v1/auth/login"
     )
 }
+fn is_control_plane_route(path: &str) -> bool {
+    matches!(
+        path,
+        "/api/health"
+            | "/api/v1/system/capabilities"
+            | "/api/auth/wechat/status"
+            | "/api/status"
+            | "/api/auth/setup"
+            | "/api/auth/login"
+            | "/api/v1/auth/login"
+            | "/api/session"
+            | "/api/auth/logout"
+    )
+}
+fn check_deploy_mode(state: &State, path: &str) -> Result<()> {
+    if state.deploy_mode == "cloud_control_only"
+        && path.starts_with("/api/")
+        && !is_control_plane_route(path)
+    {
+        return Err(ApiError::new(403, "当前部署模式未启用数据面接口"));
+    }
+    Ok(())
+}
 fn is_write(method: &str) -> bool {
     matches!(method, "POST" | "PUT" | "PATCH" | "DELETE")
 }
@@ -226,6 +249,7 @@ async fn handle(state: Arc<State>, peer: SocketAddr, req: Request) -> Result<Res
         return Ok(Response::from_parts(parts, Body::new(body)));
     }
     rate(&state, &path, req.headers(), peer)?;
+    check_deploy_mode(&state, &path)?;
     if path == "/api/health" && (method == "GET" || method == "HEAD") {
         let mut output = Output::json(
             json!({"status":"ok","app":"codesip","version":"0.1.0","runtime":"rust"}),
@@ -441,6 +465,7 @@ fn dispatch(
     attachment: Option<(String, axum::body::Bytes)>,
 ) -> Result<Output> {
     let (path, query) = uri.split_once('?').unwrap_or((uri, ""));
+    check_deploy_mode(state, path)?;
     let query: HashMap<String, String> = url::form_urlencoded::parse(query.as_bytes())
         .into_owned()
         .collect();
@@ -797,5 +822,341 @@ mod cors_tests {
         let workbench_policy = page_csp("dist/workbench");
         assert!(workbench_policy.contains("script-src 'self' 'wasm-unsafe-eval';"));
         assert!(!workbench_policy.contains("'unsafe-eval';"));
+    }
+
+    fn peer_addr() -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], 4318))
+    }
+
+    async fn send(
+        state: &Arc<State>,
+        method: &str,
+        uri: &str,
+        extra_headers: &[(&str, &str)],
+        body: Vec<u8>,
+    ) -> Response {
+        let mut builder = Request::builder().method(method).uri(uri);
+        for (name, value) in extra_headers {
+            builder = builder.header(*name, *value);
+        }
+        let req = builder.body(Body::from(body)).unwrap();
+        handler(AxumState(state.clone()), ConnectInfo(peer_addr()), req).await
+    }
+
+    fn extract_session_cookie(response: &Response) -> String {
+        response
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .find_map(|raw| raw.split(';').next().filter(|p| p.starts_with("codesip_session=")))
+            .expect("expected codesip_session cookie")
+            .to_owned()
+    }
+
+    #[test]
+    fn control_plane_allowlist_blocks_data_plane_and_unknown_api_routes() {
+        let mut s = state();
+        s.deploy_mode = "cloud_control_only".into();
+
+        for allowed in [
+            "/api/health",
+            "/api/v1/system/capabilities",
+            "/api/auth/wechat/status",
+            "/api/status",
+            "/api/auth/setup",
+            "/api/auth/login",
+            "/api/v1/auth/login",
+            "/api/session",
+            "/api/auth/logout",
+        ] {
+            assert!(is_control_plane_route(allowed), "expected allowlisted: {allowed}");
+            assert!(check_deploy_mode(&s, allowed).is_ok(), "expected ok: {allowed}");
+        }
+
+        for blocked in [
+            "/api/libraries",
+            "/api/libraries/123",
+            "/api/libraries/123/manifest",
+            "/api/libraries/123/file",
+            "/api/import",
+            "/api/import/tree",
+            "/api/demo",
+            "/api/v1/sync/changes",
+            "/api/v1/sync/push",
+            "/api/v1/assets/check",
+            "/api/v1/assets/upload",
+            "/api/v1/assets/deadbeef",
+            "/api/auth/wechat/callback",
+            "/api/unknown",
+        ] {
+            assert!(!is_control_plane_route(blocked), "expected blocked: {blocked}");
+            let err = check_deploy_mode(&s, blocked).unwrap_err();
+            assert_eq!(err.0, 403, "expected 403 for {blocked}");
+        }
+
+        // Non-API paths are unaffected.
+        assert!(check_deploy_mode(&s, "/").is_ok());
+        assert!(check_deploy_mode(&s, "/assets/app.js").is_ok());
+
+        // self_hosted allows all API routes.
+        s.deploy_mode = "self_hosted".into();
+        assert!(check_deploy_mode(&s, "/api/libraries").is_ok());
+        assert!(check_deploy_mode(&s, "/api/v1/sync/changes").is_ok());
+    }
+
+    #[test]
+    fn dispatch_enforces_deploy_mode_as_defense_in_depth() {
+        let mut s = state();
+        s.deploy_mode = "cloud_control_only".into();
+        let conn = s.pool.get();
+        let err = dispatch(
+            &conn,
+            &s,
+            "POST",
+            "/api/libraries?foo=bar",
+            &HeaderMap::new(),
+            br#"{"name":"blocked","kind":"notes"}"#,
+            None,
+        )
+        .err()
+        .expect("dispatch must reject data-plane route in cloud_control_only mode");
+        assert_eq!(err.0, 403);
+    }
+
+    #[tokio::test]
+    async fn cloud_control_only_allows_control_plane_and_blocks_data_plane() {
+        let mut s = state();
+        s.deploy_mode = "cloud_control_only".into();
+        let state = Arc::new(s);
+        let origin = "https://codesip-local.invalid";
+
+        // Public control-plane endpoints work without auth.
+        for path in [
+            "/api/health",
+            "/api/v1/system/capabilities",
+            "/api/auth/wechat/status",
+            "/api/status",
+        ] {
+            let resp = send(&state, "GET", path, &[("origin", origin)], vec![]).await;
+            assert_eq!(resp.status(), StatusCode::OK, "GET {path} should succeed");
+        }
+
+        // Setup, login, v1 login, session succeed.
+        let setup_body = serde_json::to_vec(&json!({
+            "setupToken": "test-setup-token",
+            "username": "alice",
+            "password": "password1234"
+        }))
+        .unwrap();
+        let setup_resp = send(
+            &state,
+            "POST",
+            "/api/auth/setup",
+            &[("origin", origin), ("content-type", "application/json")],
+            setup_body,
+        )
+        .await;
+        assert_eq!(setup_resp.status(), StatusCode::OK);
+
+        let login_body = serde_json::to_vec(&json!({
+            "username": "alice",
+            "password": "password1234"
+        }))
+        .unwrap();
+        let login_resp = send(
+            &state,
+            "POST",
+            "/api/auth/login",
+            &[("origin", origin), ("content-type", "application/json")],
+            login_body.clone(),
+        )
+        .await;
+        assert_eq!(login_resp.status(), StatusCode::OK);
+        let cookie = extract_session_cookie(&login_resp);
+
+        let v1_login_resp = send(
+            &state,
+            "POST",
+            "/api/v1/auth/login",
+            &[("origin", origin), ("content-type", "application/json")],
+            login_body,
+        )
+        .await;
+        assert_eq!(v1_login_resp.status(), StatusCode::OK);
+
+        let session_resp = send(
+            &state,
+            "GET",
+            "/api/session",
+            &[("origin", origin), ("cookie", &cookie)],
+            vec![],
+        )
+        .await;
+        assert_eq!(session_resp.status(), StatusCode::OK);
+
+        // Authenticated data-plane and unknown API routes must fail with 403
+        // and preserve CORS and security headers.
+        let data_plane_requests: &[(&str, &str, Vec<u8>)] = &[
+            (
+                "POST",
+                "/api/libraries",
+                serde_json::to_vec(&json!({"name": "INERT_MARKER", "kind": "notes"})).unwrap(),
+            ),
+            ("GET", "/api/libraries", vec![]),
+            ("GET", "/api/libraries/lib-1/manifest", vec![]),
+            ("DELETE", "/api/libraries/lib-1", vec![]),
+            ("GET", "/api/v1/sync/changes", vec![]),
+            (
+                "POST",
+                "/api/v1/sync/push",
+                serde_json::to_vec(&json!({"records": []})).unwrap(),
+            ),
+            (
+                "POST",
+                "/api/v1/assets/check",
+                serde_json::to_vec(&json!({"hashes": []})).unwrap(),
+            ),
+            ("POST", "/api/v1/assets/upload", b"not-even-multipart".to_vec()),
+            ("GET", "/api/v1/assets/deadbeef", vec![]),
+            ("POST", "/api/import", b"not-even-multipart".to_vec()),
+            ("POST", "/api/import/tree", b"not-even-multipart".to_vec()),
+            ("POST", "/api/demo", vec![]),
+            ("GET", "/api/nonexistent-future-endpoint", vec![]),
+        ];
+
+        for (method, uri, body) in data_plane_requests {
+            let mut hdrs = vec![("origin", origin), ("cookie", cookie.as_str())];
+            if !body.is_empty() && !uri.contains("import") && !uri.contains("upload") {
+                hdrs.push(("content-type", "application/json"));
+            }
+            let resp = send(&state, method, uri, &hdrs, body.clone()).await;
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "{method} {uri} must return 403 in cloud_control_only mode"
+            );
+            assert_eq!(
+                header(resp.headers(), "access-control-allow-origin"),
+                origin,
+                "CORS origin header missing on 403 for {method} {uri}"
+            );
+            assert_eq!(
+                header(resp.headers(), "access-control-allow-credentials"),
+                "true"
+            );
+            assert_eq!(
+                header(resp.headers(), "x-content-type-options"),
+                "nosniff"
+            );
+            assert_eq!(header(resp.headers(), "cache-control"), "no-store");
+        }
+
+        // Verify no data-plane rows were persisted in SQLite.
+        {
+            let conn = state.pool.get();
+            let lib_count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM libraries", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(lib_count, 0);
+        }
+
+        // Logout still succeeds.
+        let logout_resp = send(
+            &state,
+            "POST",
+            "/api/auth/logout",
+            &[("origin", origin), ("cookie", &cookie)],
+            vec![],
+        )
+        .await;
+        assert_eq!(logout_resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn cloud_control_only_rejects_uploads_before_acquiring_permits() {
+        let mut s = state();
+        s.deploy_mode = "cloud_control_only".into();
+        // Zero permits: if handle() tried to acquire upload or job permits, it would stall/503.
+        s.uploads = Arc::new(tokio::sync::Semaphore::new(0));
+        s.jobs = Arc::new(tokio::sync::Semaphore::new(0));
+        let state = Arc::new(s);
+        let origin = "https://codesip-local.invalid";
+
+        for path in ["/api/import", "/api/import/tree", "/api/v1/assets/upload"] {
+            let resp = tokio::time::timeout(
+                Duration::from_secs(1),
+                send(&state, "POST", path, &[("origin", origin)], vec![0u8; 1024]),
+            )
+            .await
+            .expect("upload rejection must not block on permits");
+            assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+        }
+    }
+
+    #[tokio::test]
+    async fn self_hosted_mode_allows_control_plane_and_data_plane_routes() {
+        let state = Arc::new(state());
+        let origin = "https://codesip-local.invalid";
+
+        let health = send(&state, "GET", "/api/health", &[("origin", origin)], vec![]).await;
+        assert_eq!(health.status(), StatusCode::OK);
+
+        let setup_body = serde_json::to_vec(&json!({
+            "setupToken": "test-setup-token",
+            "username": "bob",
+            "password": "password1234"
+        }))
+        .unwrap();
+        let setup_resp = send(
+            &state,
+            "POST",
+            "/api/auth/setup",
+            &[("origin", origin), ("content-type", "application/json")],
+            setup_body,
+        )
+        .await;
+        assert_eq!(setup_resp.status(), StatusCode::OK);
+        let cookie = extract_session_cookie(&setup_resp);
+
+        let create_resp = send(
+            &state,
+            "POST",
+            "/api/libraries",
+            &[
+                ("origin", origin),
+                ("cookie", &cookie),
+                ("content-type", "application/json"),
+            ],
+            serde_json::to_vec(&json!({"name": "My Notes", "kind": "notes"})).unwrap(),
+        )
+        .await;
+        assert_eq!(create_resp.status(), StatusCode::OK);
+
+        let list_resp = send(
+            &state,
+            "GET",
+            "/api/libraries",
+            &[("origin", origin), ("cookie", &cookie)],
+            vec![],
+        )
+        .await;
+        assert_eq!(list_resp.status(), StatusCode::OK);
+
+        let sync_resp = send(
+            &state,
+            "GET",
+            "/api/v1/sync/changes",
+            &[("origin", origin), ("cookie", &cookie)],
+            vec![],
+        )
+        .await;
+        assert_eq!(sync_resp.status(), StatusCode::OK);
+
+        let conn = state.pool.get();
+        let lib_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM libraries", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(lib_count, 1);
     }
 }
