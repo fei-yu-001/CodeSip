@@ -354,7 +354,7 @@ test('zoom preserves selection, copying, annotations, folds and each mounted fil
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(selected);
   await page.keyboard.type('SHOULD_NOT_EDIT');
   await expect(content).not.toContainText('SHOULD_NOT_EDIT');
-  await panel(page).getByRole('button', { name: '添加标注', exact: true }).click();
+  await panel(page).getByRole('button', { name: '批注', exact: true }).click();
   const annotation = page.getByRole('dialog', { name: '添加批注', exact: true });
   await expect(annotation).toContainText('代码批注 · 第 1 行');
   // An explicit selection is the annotation excerpt, rather than the whole line.

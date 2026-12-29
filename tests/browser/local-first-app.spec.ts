@@ -99,7 +99,7 @@ test('packaged-local app imports a ZIP, reads and edits it without requesting a 
   await expect(page.locator('.document-body')).toContainText('无需账号或服务器即可阅读');
   expect(requests.some((url) => new URL(url).origin !== localOrigin)).toBe(false);
 
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('本机批注');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await expect(page.locator('.annotation-pill')).toContainText('本机批注');

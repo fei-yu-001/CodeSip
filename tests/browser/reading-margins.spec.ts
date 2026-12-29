@@ -100,7 +100,7 @@ for (const width of [373, 412, 1440]) {
     const scroll = await reader(page)
       .locator('.cm-scroller')
       .evaluate((el) => el.scrollTop);
-    await reader(page).getByRole('button', { name: '添加标注', exact: true }).click();
+    await reader(page).getByRole('button', { name: '批注', exact: true }).click();
     await expect(page.locator('.drawer-snippet')).toContainText(code.split('\n')[29]);
     await page.getByRole('textbox', { name: '批注内容' }).fill('这里为什么声明成常量？');
     await page.getByRole('button', { name: '保存批注', exact: true }).click();
@@ -130,9 +130,9 @@ for (const width of [373, 412, 1440]) {
       }));
     expect(Math.abs(geometry.width - geometry.body)).toBeLessThan(2);
     // The toolbar can fold every inline strip without touching the code.
-    await reader(page).getByRole('button', { name: '切换行内批注' }).click();
+    await reader(page).getByRole('button', { name: /^(?:显示|折叠)批注$/ }).click();
     await expect(reader(page).locator('.cm-annotation-widget')).toHaveCount(0);
-    await reader(page).getByRole('button', { name: '切换行内批注' }).click();
+    await reader(page).getByRole('button', { name: /^(?:显示|折叠)批注$/ }).click();
     await expect(reader(page).locator('.cm-annotation-widget .annotation-pill')).toHaveCount(1);
     await strip.click();
     const inline = page.getByRole('dialog', { name: '编辑批注', exact: true });
@@ -211,7 +211,7 @@ for (const width of [373, 412, 1440]) {
     });
     await open(page);
     await selectLine(page, 1);
-    await reader(page).getByRole('button', { name: '选段问阅读助手' }).click();
+    await reader(page).getByRole('button', { name: '阅读助手 选段提问', exact: true }).click();
     await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('解释一下');
     await chat(page).getByRole('button', { name: '发送', exact: true }).click();
     await expect(chat(page).locator('.qiqi-answer')).toContainText('保存当前数值');
@@ -291,7 +291,7 @@ test('Markdown annotation strips sit directly under their paragraph and expand i
       selection.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));
     });
-  await reader(page).getByRole('button', { name: '添加笔记批注' }).click();
+  await reader(page).getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('段落旁的理解');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await expect(reader(page).locator('[data-reading-reference]')).toContainText(
@@ -314,7 +314,7 @@ test('Markdown annotation strips sit directly under their paragraph and expand i
       ),
     ),
   ).toBeLessThan(2);
-  const toggle = reader(page).getByRole('button', { name: '切换行内批注' });
+  const toggle = reader(page).getByRole('button', { name: /^(?:显示|折叠)批注$/ });
   await expect(reader(page).locator('.annotation-count')).toHaveText('1');
   expect((await reader(page).locator('.annotation-pill').boundingBox())!.height).toBeCloseTo(28, 0);
   await toggle.click();
@@ -383,7 +383,7 @@ for (const file of ['notes.md', 'source.ts']) {
     const markdown = file.endsWith('.md');
     const surface = reader(page).locator(markdown ? 'article.markdown' : '.cm-scroller');
     await reader(page)
-      .getByRole('button', { name: markdown ? '添加笔记批注' : '添加标注', exact: true })
+      .getByRole('button', { name: '批注', exact: true })
       .tap();
     const sheet = page.locator('.annotation-sheet');
     const input = sheet.getByRole('textbox', { name: '批注内容' });
@@ -429,7 +429,7 @@ for (const file of ['notes.md', 'source.ts']) {
     await expect(reader(page).locator('.annotation-pill')).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
     await reader(page)
-      .getByRole('button', { name: markdown ? '添加笔记批注' : '添加标注', exact: true })
+      .getByRole('button', { name: '批注', exact: true })
       .tap();
     await expect(input).toHaveValue('');
     await page.touchscreen.tap(320, 215);
@@ -442,7 +442,7 @@ test('the gutter opens a long annotation inline without clipping text or coverin
 }) => {
   await open(page);
   await selectLine(page, 1);
-  await reader(page).getByRole('button', { name: '添加标注', exact: true }).click();
+  await reader(page).getByRole('button', { name: '批注', exact: true }).click();
   const value = '第一行想法\n' + 'longword'.repeat(120);
   await page.getByRole('textbox', { name: '批注内容' }).fill(value);
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
@@ -481,7 +481,7 @@ for (const file of ['notes.md', 'source.ts']) {
     await open(page, file);
     const markdown = file.endsWith('.md');
     await reader(page).getByRole('button', {
-      name: markdown ? '添加笔记批注' : '添加标注', exact: true,
+      name: '批注', exact: true,
     }).tap();
     const sheet = page.locator('.annotation-sheet');
     const input = sheet.getByRole('textbox', { name: '批注内容' });
@@ -534,7 +534,7 @@ test('keyboard viewport and system back preserve a compact sheet draft', async (
   test.skip(!isMobile);
   await page.setViewportSize({ width: 360, height: 740 });
   await open(page, 'notes.md');
-  await reader(page).getByRole('button', { name: '添加笔记批注' }).tap();
+  await reader(page).getByRole('button', { name: '批注', exact: true }).tap();
   const sheet = page.locator('.annotation-sheet');
   const input = sheet.getByRole('textbox', { name: '批注内容' });
   const value = '写了一半，还想继续对照原文';

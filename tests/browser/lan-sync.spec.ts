@@ -199,7 +199,7 @@ test('pairing pulls modifications and pushes annotations and the personal copy',
     '第二课/草稿.md': '# 草稿\n\n电脑上已经删掉。',
   });
   await expect(page.getByRole('heading', { name: '记录', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('要在电脑上留档的批注');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await saveCopy(page);

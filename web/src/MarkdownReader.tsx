@@ -572,28 +572,29 @@ export default function MarkdownReader({
       <nav className="reading-actions" aria-label="阅读操作">
         <button
           type="button"
-          aria-label="添加笔记批注"
+          title="添加笔记批注"
           disabled={!parsed.chunks.length}
           onPointerDown={(e) => e.preventDefault()}
           onClick={annotate}
         >
-          <MessageSquarePlus size={19} />
+          <MessageSquarePlus size={19} aria-hidden="true" />
           <span>{hasSelection ? '选段批注' : '批注'}</span>
         </button>
         {!storeEdition && (
           <button
             type="button"
-            aria-label="选段问阅读助手"
+            title="选段问阅读助手"
             disabled={!parsed.chunks.length}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => askQiqi({ identity, sourceHash, editable: canEdit, ...selectedTarget() })}
           >
-            <MessageCircle size={19} />
+            <MessageCircle size={19} aria-hidden="true" />
             <span>阅读助手</span>
+            <span className="sr-only">选段提问</span>
           </button>
         )}
-        <button type="button" aria-label="查看批注列表" onClick={() => workspace.openList()}>
-          <List size={19} />
+        <button type="button" title="查看批注列表" onClick={() => workspace.openList()}>
+          <List size={19} aria-hidden="true" />
           <span>批注列表</span>
           {workspace.annotations.length > 0 && (
             <span className="annotation-count" aria-hidden="true">
@@ -603,12 +604,15 @@ export default function MarkdownReader({
         </button>
         <button
           type="button"
-          aria-label="切换行内批注"
           aria-pressed={!workspace.stripsHidden}
           title={workspace.stripsHidden ? '显示行内批注' : '折叠行内批注'}
           onClick={workspace.toggleStrips}
         >
-          {workspace.stripsHidden ? <EyeOff size={19} /> : <Eye size={19} />}
+          {workspace.stripsHidden ? (
+            <EyeOff size={19} aria-hidden="true" />
+          ) : (
+            <Eye size={19} aria-hidden="true" />
+          )}
           <span>{workspace.stripsHidden ? '显示批注' : '折叠批注'}</span>
         </button>
         {workspace.legacy.length > 0 && (
@@ -619,19 +623,20 @@ export default function MarkdownReader({
         {canEdit && (
           <button
             type="button"
-            aria-label="编辑文档"
+            aria-label={documentCopy.draft ? '继续编辑文档' : '编辑文档'}
+            title="编辑文档"
             disabled={!documentCopy.loaded}
             onClick={() => {
               setOriginal(false);
               setEditorOpen(true);
             }}
           >
-            <Pencil size={19} />
+            <Pencil size={19} aria-hidden="true" />
             <span>{documentCopy.draft ? '继续编辑' : '编辑'}</span>
           </button>
         )}
-        <button type="button" aria-label="阅读设置" onClick={() => setSettingsOpen(true)}>
-          <SlidersHorizontal size={19} />
+        <button type="button" onClick={() => setSettingsOpen(true)}>
+          <SlidersHorizontal size={19} aria-hidden="true" />
           <span>阅读设置</span>
         </button>
       </nav>
@@ -677,7 +682,7 @@ export default function MarkdownReader({
                       preference('codesip:font-size', String(fontSize - 1));
                     }}
                   >
-                    A−
+                    <span aria-hidden="true">A−</span>
                   </button>
                   <output aria-label="当前字号">{fontSize}</output>
                   <button
@@ -689,7 +694,7 @@ export default function MarkdownReader({
                       preference('codesip:font-size', String(fontSize + 1));
                     }}
                   >
-                    A+
+                    <span aria-hidden="true">A+</span>
                   </button>
                 </div>
               </div>

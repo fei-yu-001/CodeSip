@@ -157,7 +157,7 @@ test.beforeEach(async ({ page }) => {
 });
 async function configure(page: Page, fixture: NativeHarness) {
   await page.goto('/');
-  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   const dialog = page.getByRole('dialog', { name: '阅读助手', exact: true });
   await dialog.getByRole('button', { name: '阅读助手 API 设置' }).click();
   await dialog.getByRole('textbox', { name: 'API 地址', exact: true }).fill(fixture.baseUrl);

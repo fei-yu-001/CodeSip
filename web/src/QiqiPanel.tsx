@@ -508,7 +508,6 @@ export default function QiqiPanel({
                 <button
                   type="button"
                   className="qiqi-assistant-identity"
-                  aria-label="阅读助手 API 设置"
                   title={config.model ? `配置阅读助手 · ${config.model}` : '配置阅读助手'}
                   disabled={running}
                   onClick={() => {
@@ -534,6 +533,7 @@ export default function QiqiPanel({
                       <span>待配置</span>
                     </span>
                   )}
+                  <span className="sr-only"> 阅读助手 API 设置</span>
                 </button>
                 {modal && (
                   <button
@@ -1151,8 +1151,8 @@ export default function QiqiPanel({
             style={viewport.style}
           >
             <div className="qiqi-island-actions">
-              <button type="button" aria-label="展开阅读助手" onClick={() => setMinimized(false)}>
-                <MessageCircle size={17} />
+              <button type="button" onClick={() => setMinimized(false)}>
+                <MessageCircle size={17} aria-hidden="true" />
                 <span>{assistantName}</span>
                 <small>
                   {running
@@ -1163,9 +1163,10 @@ export default function QiqiPanel({
                         ? '查看回答'
                         : '继续对话'}
                 </small>
+                <span className="sr-only"> 展开阅读助手</span>
               </button>
               <button type="button" aria-label="关闭阅读助手" onClick={close}>
-                <X size={16} />
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
           </div>,

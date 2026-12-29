@@ -594,7 +594,6 @@ export default function CodeReader({
       <nav className="reading-actions code-reading-actions" aria-label="代码阅读操作">
         <button
           type="button"
-          aria-label="添加标注"
           title="添加标注"
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => {
@@ -602,29 +601,28 @@ export default function CodeReader({
             workspace.openCreate({ ...value, snippet: value.snippet.slice(0, 2000) });
           }}
         >
-          <MessageSquarePlus size={19} />
+          <MessageSquarePlus size={19} aria-hidden="true" />
           <span>批注</span>
         </button>
         {!storeEdition && (
           <button
             type="button"
             className="qiqi-ask"
-            aria-label="选段问阅读助手"
             title="选段问阅读助手"
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => askQiqi({ identity, sourceHash, ...selectedTarget() })}
           >
-            <MessageCircle size={19} />
+            <MessageCircle size={19} aria-hidden="true" />
             <span>阅读助手</span>
+            <span className="sr-only">选段提问</span>
           </button>
         )}
         <button
           type="button"
-          aria-label="查看批注列表"
           title="查看批注列表"
           onClick={() => workspace.openList()}
         >
-          <List size={19} />
+          <List size={19} aria-hidden="true" />
           <span>批注列表</span>
           {workspace.annotations.length > 0 && (
             <span className="annotation-count" aria-hidden="true">
@@ -634,12 +632,11 @@ export default function CodeReader({
         </button>
         <button
           type="button"
-          aria-label="切换行内批注"
           aria-pressed={!stripsHidden}
           title={stripsHidden ? '显示行内批注' : '折叠行内批注'}
           onClick={workspace.toggleStrips}
         >
-          {stripsHidden ? <EyeOff size={19} /> : <Eye size={19} />}
+          {stripsHidden ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
           <span>{stripsHidden ? '显示批注' : '折叠批注'}</span>
         </button>
         {workspace.legacy.length > 0 && (
@@ -647,8 +644,8 @@ export default function CodeReader({
             查看旧版批注（{workspace.legacy.length}）
           </button>
         )}
-        <button type="button" aria-label="阅读设置" onClick={() => setSettingsOpen(true)}>
-          <SlidersHorizontal size={19} />
+        <button type="button" onClick={() => setSettingsOpen(true)}>
+          <SlidersHorizontal size={19} aria-hidden="true" />
           <span>阅读设置</span>
         </button>
       </nav>
@@ -694,7 +691,7 @@ export default function CodeReader({
                     disabled={fontSize <= 10}
                     onClick={() => resize(fontSize - 1)}
                   >
-                    A−
+                    <span aria-hidden="true">A−</span>
                   </button>
                   <button
                     type="button"
@@ -702,7 +699,7 @@ export default function CodeReader({
                     title="恢复默认字号"
                     onClick={() => resize(14)}
                   >
-                    {Math.round((fontSize / 14) * 100)}%
+                    <span aria-hidden="true">{Math.round((fontSize / 14) * 100)}%</span>
                   </button>
                   <button
                     type="button"
@@ -710,7 +707,7 @@ export default function CodeReader({
                     disabled={fontSize >= 24}
                     onClick={() => resize(fontSize + 1)}
                   >
-                    A+
+                    <span aria-hidden="true">A+</span>
                   </button>
                 </div>
               </div>

@@ -131,10 +131,10 @@ export default function InteractiveWidget({
               <button
                 type="button"
                 className="interactive-widget-btn"
-                aria-label={showSource ? '查看图解' : '查看源码'}
+                title={showSource ? '查看图解' : '查看源码'}
                 onClick={() => setShowSource((prev) => !prev)}
               >
-                {showSource ? <Eye size={13} /> : <Code2 size={13} />}
+                {showSource ? <Eye size={13} aria-hidden="true" /> : <Code2 size={13} aria-hidden="true" />}
                 <span>{showSource ? '预览' : '源码'}</span>
               </button>
               {running && !showSource && (
@@ -145,7 +145,7 @@ export default function InteractiveWidget({
                   title="重置"
                   onClick={() => setRunKey((prev) => prev + 1)}
                 >
-                  <RotateCcw size={13} />
+                  <RotateCcw size={13} aria-hidden="true" />
                 </button>
               )}
               {running && (

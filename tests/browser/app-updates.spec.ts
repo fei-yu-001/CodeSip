@@ -94,7 +94,7 @@ test('real download progress can be deferred; reload preserves offline drafts an
   await (await readerControl(page, '保存离线')).click();
   await expect(await readerControl(page, '已保存离线')).toBeVisible();
   await context.setOffline(true);
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('更新后必须保留的离线草稿');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await expect(page.locator('.annotation-pill.status-pending')).toBeVisible();
@@ -109,7 +109,7 @@ test('real download progress can be deferred; reload preserves offline drafts an
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   await (await readerControl(page, '同步')).click();
   await expect(page.locator('.annotation-pill.status-synced')).toBeVisible();
-  await expect(page.getByRole('button', { name: '正在同步', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '同步中', exact: true })).toHaveCount(0);
   await page.locator('article.markdown').evaluate((el) => {
     el.scrollTop = 1400;
   });
@@ -187,7 +187,7 @@ test('unsaved editor blocks reload and another tab never reloads without confirm
   await other.goto('/');
   await other.waitForFunction(() => !!navigator.serviceWorker.controller);
   const otherStart = await other.evaluate(() => performance.timeOrigin);
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('仍在编辑，还未保存');
   await page.request.post('/__test/update-control', {
     headers: { origin },

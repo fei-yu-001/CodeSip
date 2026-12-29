@@ -71,7 +71,7 @@ for (const width of [373, 412, 1440]) {
       await expect(
         activeReader(page).getByRole('heading', { name: 'Mobile Qiqi entry' }),
       ).toBeVisible();
-      const launcher = page.getByRole('button', { name: '打开阅读助手', exact: true });
+      const launcher = page.getByRole('button', { name: /^(?:打开)?阅读助手$/ });
       await expect(launcher).toBeVisible();
       await expect(launcher).toContainText('阅读助手');
       await page.screenshot({ path: '.local/mobile-sync-fix-20261128/toolbar-' + width + '.png' });

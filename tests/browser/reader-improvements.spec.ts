@@ -12,7 +12,7 @@ import { zipSync, strToU8 } from 'fflate';
 async function syncNow(page: Page) {
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
   await (await readerControl(page, '同步')).click();
-  await expect(page.getByRole('button', { name: '正在同步', exact: true })).toHaveCount(0, {
+  await expect(page.getByRole('button', { name: '同步中', exact: true })).toHaveCount(0, {
     timeout: 30000,
   });
 }
@@ -80,7 +80,7 @@ test('annotations persist offline, edit and delete, and save errors keep the dra
 }) => {
   const lib = await library(page.request, 'notes', { 'note.md': '# 批注检查\n\n需要理解的段落。' });
   await open(page, lib, 'note.md');
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('刷新后仍然保留的批注');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await expect(page.locator('.annotation-pill.status-pending')).toContainText('刷新后仍然保留');
@@ -130,7 +130,7 @@ test('annotations persist offline, edit and delete, and save errors keep the dra
       original.call(this, key, value);
     };
   });
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('不能丢失的草稿');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await expect(page.locator('.toast')).toContainText('未能保存');
@@ -144,7 +144,7 @@ test('same-name files isolate annotations and legacy records require explicit im
   const a = await library(page.request, 'code', { 'shared.ts': 'export const project = "A";' });
   const b = await library(page.request, 'code', { 'shared.ts': 'export const project = "B";' });
   await open(page, a, 'shared.ts');
-  await page.getByRole('button', { name: '添加标注', exact: true }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('只属于项目 A');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await expect(page.locator('.reader-panel:not([hidden]) .annotation-pill')).toContainText(
@@ -382,7 +382,7 @@ test('back closes sheets and fullscreen, and code-only mode can be turned off', 
   });
   await open(page, lib, 'note.md');
   const fileURL = page.url();
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '添加批注', exact: true })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -450,9 +450,9 @@ test('account dialog and refresh feedback replace window.confirm and provide act
     await route.continue();
   });
   await (await readerControl(page, '同步')).click();
-  await expect(page.getByRole('button', { name: '正在同步', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '同步中', exact: true })).toBeDisabled();
   await expect(
-    page.getByRole('button', { name: '正在同步', exact: true }).locator('svg'),
+    page.getByRole('button', { name: '同步中', exact: true }).locator('svg'),
   ).toHaveClass(/spin/);
   release();
   await expect(page.locator('.toast')).toContainText('同步完成');
@@ -468,7 +468,7 @@ test('session expiry keeps user annotation drafts and active logout clears them 
   // The draft must really be unsynced; a server copy would hide accidental local deletion.
   await page.route(`**/api/libraries/${lib.id}/annotations/*`, (route) => route.abort('failed'));
   await open(page, lib, 'note.md');
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('自动过期不能丢失的批注草稿');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await expect(page.locator('.annotation-pill.status-pending')).toContainText('自动过期不能丢失');
@@ -531,7 +531,7 @@ test('server annotations reach a new device, failed saves stay local and open-ed
     }),
   );
   await open(page, lib, 'cloud.md');
-  await page.getByRole('button', { name: '添加笔记批注' }).click();
+  await page.getByRole('button', { name: '批注', exact: true }).click();
   await page.getByRole('textbox', { name: '批注内容' }).fill('服务失败也不能丢失的草稿');
   await page.getByRole('button', { name: '保存批注', exact: true }).click();
   await expect(page.locator('.annotation-pill.status-pending')).toContainText('服务失败也不能丢失');
@@ -596,7 +596,7 @@ test('server annotations reach a new device, failed saves stay local and open-ed
     });
     expect(update.ok()).toBeTruthy();
     releaseSnapshot();
-    await expect(page.getByRole('button', { name: '正在同步', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '同步中', exact: true })).toHaveCount(0);
     await page.unroute(`**/api/libraries/${lib.id}/reader-state`);
     await expect(page.locator('.reader-panel:not([hidden]) .annotation-pill')).toContainText(
       '另一台设备的新版本',

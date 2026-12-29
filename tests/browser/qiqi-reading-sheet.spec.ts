@@ -107,7 +107,7 @@ async function attachVisibleLine(page: Page) {
     y: (await line.boundingBox())!.y,
     scroll: await scroller.evaluate((el) => el.scrollTop),
   };
-  await reader(page).getByRole('button', { name: '选段问阅读助手' }).click();
+  await reader(page).getByRole('button', { name: '阅读助手 选段提问', exact: true }).click();
   await expect(chat(page)).toHaveAttribute('aria-modal', 'false');
   await expect(chat(page).locator('.qiqi-pending-context')).toContainText('source.ts');
   return selected;
@@ -302,7 +302,7 @@ test('reader toolbar opens a sheet, the library menu opens full chat, and drafts
   page,
 }) => {
   await page.goto('/#code');
-  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   await expect(chat(page)).toHaveAttribute('aria-modal', 'true');
   await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('保留同一段对话');
   const closeHomeChat = chat(page).getByRole('button', { name: '关闭阅读助手' });
@@ -315,7 +315,7 @@ test('reader toolbar opens a sheet, the library menu opens full chat, and drafts
     'data-render-complete',
     'true',
   );
-  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   await expect(chat(page)).toHaveAttribute('aria-modal', 'false');
   await expect(chat(page).getByRole('textbox', { name: '给阅读助手的消息' })).toHaveValue(
     '保留同一段对话',
@@ -329,7 +329,7 @@ test('reader toolbar opens a sheet, the library menu opens full chat, and drafts
     .getByRole('button', { name: '关闭阅读助手' })
     .click();
   await expect(page.getByRole('region', { name: '阅读助手浮窗' })).toHaveCount(0);
-  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   await expect(chat(page).getByRole('textbox', { name: '给阅读助手的消息' })).toHaveValue(
     '保留同一段对话',
   );
@@ -362,7 +362,7 @@ test('closing a minimized request stops it, and logout removes a minimized draft
     delivered = true;
   });
   await openCode(page);
-  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   await send(page, '先问一个问题');
   await expect.poll(() => requested).toBe(true);
   await chat(page).getByRole('button', { name: '收起阅读助手' }).click();
@@ -372,7 +372,7 @@ test('closing a minimized request stops it, and logout removes a minimized draft
     .click();
   release();
   await expect.poll(() => delivered).toBe(true);
-  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   await expect(chat(page).locator('.qiqi-message-status')).toHaveText('已停止');
   await expect(chat(page)).not.toContainText('不应接受的迟到回复');
   await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('退出时仍收起的草稿');
@@ -405,7 +405,7 @@ test('the minimized assistant leaves focus exit and library navigation reachable
   page,
 }, info) => {
   await openCode(page);
-  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('继续阅读时保留这个问题');
   await chat(page).getByRole('button', { name: '收起阅读助手' }).click();
   await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();

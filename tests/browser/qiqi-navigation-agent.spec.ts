@@ -66,7 +66,7 @@ async function attach(page: Page) {
       selection.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));
     });
-  await reader(page).getByRole('button', { name: '选段问阅读助手' }).click();
+  await reader(page).getByRole('button', { name: '阅读助手 选段提问', exact: true }).click();
 }
 async function send(page: Page, value = '请解释相关内容') {
   await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill(value);
@@ -116,7 +116,7 @@ for (const width of [373, 412, 1440]) {
     await mockModel(page, requests);
     await page.goto('/#code');
     const nav = page.locator(width === 1440 ? '.sidebar nav' : '.mobile-nav');
-    await expect(nav.getByRole('button', { name: '打开阅读助手', exact: true })).toContainText('阅读助手');
+    await expect(nav.getByRole('button', { name: /^(?:打开)?阅读助手$/ })).toContainText('阅读助手');
     await expect(nav.getByRole('button')).toHaveCount(3);
     await expect(nav.getByRole('button', { name: '阅读主题' })).toHaveCount(0);
     await page.getByRole('button', { name: '系统设置', exact: true }).click();
@@ -125,7 +125,7 @@ for (const width of [373, 412, 1440]) {
     await settingsDialog.getByRole('button', { name: '羊皮纸', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'sepia-parchment');
     await page.keyboard.press('Escape');
-    await nav.getByRole('button', { name: '打开阅读助手' }).click();
+    await nav.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
     await chat(page).getByRole('textbox', { name: '给阅读助手的消息' }).fill('保留跨页面输入');
     await configure(page);
     const closeHomeChat = chat(page).getByRole('button', { name: '关闭阅读助手' });
@@ -136,7 +136,7 @@ for (const width of [373, 412, 1440]) {
       location.hash = `code/${id}?file=source.ts`;
     }, libraryId);
     await expect(reader(page).locator('.cm-editor')).toBeVisible();
-    await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+    await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
     await expect(chat(page).getByRole('textbox', { name: '给阅读助手的消息' })).toHaveValue(
       '保留跨页面输入',
     );

@@ -218,7 +218,7 @@ test('background update leaves an open chat and another tab untouched', async ({
   await other.goto('/#notes');
   await expect(other.getByRole('heading', { name: '学习笔记', exact: true })).toBeVisible();
   const otherStart = await other.evaluate(() => performance.timeOrigin);
-  await page.getByRole('button', { name: '打开阅读助手', exact: true }).click();
+  await page.getByRole('button', { name: /^(?:打开)?阅读助手$/ }).click();
   const chat = page.getByRole('dialog', { name: '阅读助手', exact: true });
   await chat.getByRole('textbox', { name: '给阅读助手的消息' }).fill('尚未发送的合成问题');
   await publish(page);
