@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, Search, X, type LucideIcon } from 'lucide-react';
+import { useLiveAnnouncer } from '../../shared/ui/LiveAnnouncer';
 
 export interface CommandItem {
   id: string;
@@ -16,9 +17,11 @@ interface Props {
 }
 
 export default function CommandPalette({ open, items, onClose }: Props) {
+  const { announce } = useLiveAnnouncer();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const announcedEmptyRef = useRef(false);
 
   const filtered = useMemo(() => {
     const value = query.trim().toLowerCase();
@@ -60,6 +63,14 @@ export default function CommandPalette({ open, items, onClose }: Props) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, filtered, active, onClose]);
+
+  useEffect(() => {
+    const isEmpty = open && filtered.length === 0;
+    if (isEmpty && !announcedEmptyRef.current) {
+      announce('没有匹配的页面或操作', 'polite');
+    }
+    announcedEmptyRef.current = isEmpty;
+  }, [open, filtered.length, announce]);
 
   if (!open) return null;
 

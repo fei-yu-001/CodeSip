@@ -1,7 +1,9 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, LoaderCircle } from 'lucide-react';
 import Brand from '../Brand';
 import type { Credentials } from './useAccountSession';
+import { FormField } from '../../../shared/ui/FormField';
+import { useLiveAnnouncer } from '../../../shared/ui/LiveAnnouncer';
 
 export default function AuthScreen({
   setup,
@@ -24,15 +26,27 @@ export default function AuthScreen({
   updateServerUrl: (value: string) => void;
   checkServer: (value: string) => Promise<boolean>;
 }) {
+  const { announce } = useLiveAnnouncer();
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [authError, setAuthError] = useState('');
   const submitting = useRef(false);
+  const announcedServerReady = useRef(false);
+
+  useEffect(() => {
+    if (serverReady && !announcedServerReady.current) {
+      announce('服务器已连接。', 'polite');
+    }
+    announcedServerReady.current = serverReady;
+  }, [serverReady, announce]);
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting.current) return;
     submitting.current = true;
     const data = new FormData(event.currentTarget);
     setBusy(true);
+    setAuthError('');
     try {
       await login({
         username: String(data.get('username') || ''),
@@ -40,7 +54,11 @@ export default function AuthScreen({
         ...(setup ? { setupToken: String(data.get('setupToken') || '') } : {}),
       });
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) notify((e as Error).message);
+      if (!(e instanceof DOMException && e.name === 'AbortError')) {
+        const message = (e as Error).message || '登录失败，请重试';
+        setAuthError(`登录失败：${message}`);
+        notify(message);
+      }
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -55,24 +73,25 @@ export default function AuthScreen({
       <section className="auth-form-area">
         <div className="auth-card">
           <h2>{setup ? '创建账号' : '欢迎回来'}</h2>
-          {warning && (
-            <p role="alert" className="form-hint">
-              {warning}
-            </p>
-          )}
-          <label>
-            同步服务器
-            <input
-              type="url"
-              inputMode="url"
-              autoComplete="url"
-              value={serverUrl}
-              onChange={(event) => updateServerUrl(event.target.value)}
-              placeholder="https://your-server.example"
-              required
-            />
-            <small>支持自建 CodeSip 服务。地址只保存在本机，需使用 HTTPS。</small>
-          </label>
+          <FormField
+            label="同步服务器"
+            className="field"
+            hint="支持自建 CodeSip 服务。地址只保存在本机，需使用 HTTPS。"
+            error={warning}
+          >
+            {(controlProps) => (
+              <input
+                {...controlProps}
+                type="url"
+                inputMode="url"
+                autoComplete="url"
+                value={serverUrl}
+                onChange={(event) => updateServerUrl(event.target.value)}
+                placeholder="https://your-server.example"
+                required
+              />
+            )}
+          </FormField>
           <button
             type="button"
             className="button secondary wide"
@@ -85,42 +104,61 @@ export default function AuthScreen({
           >
             {checking ? '正在检查…' : serverReady ? '服务器已连接' : '检查服务器地址'}
           </button>
-          {serverReady && <p className="form-hint" role="status">服务器已连接。</p>}
+          {serverReady && <p className="form-hint">服务器已连接。</p>}
           <form onSubmit={submit}>
-            <label>
-              账号
-              <input
-                name="username"
-                autoComplete="username"
-                placeholder="你的账号或邮箱"
-                required
-                minLength={3}
-                maxLength={64}
-              />
-            </label>
-            <label>
-              密码
-              <input
-                name="password"
-                type="password"
-                autoComplete={setup ? 'new-password' : 'current-password'}
-                placeholder={setup ? '至少 10 位字符' : '输入密码'}
-                required
-                minLength={setup ? 10 : 1}
-              />
-            </label>
-            {setup && (
-              <label>
-                首次设置密钥
+            <FormField label="账号" className="field">
+              {(controlProps) => (
                 <input
-                  name="setupToken"
-                  type="password"
-                  placeholder="部署时生成的设置密钥"
+                  {...controlProps}
+                  name="username"
+                  autoComplete="username"
+                  placeholder="你的账号或邮箱"
                   required
-                  autoComplete="off"
+                  minLength={3}
+                  maxLength={64}
+                  aria-invalid={authError ? true : undefined}
+                  onChange={() => {
+                    if (authError) setAuthError('');
+                  }}
                 />
-                <small>仅首次建立账号需要，由服务器管理员提供。</small>
-              </label>
+              )}
+            </FormField>
+            <FormField label="密码" className="field" error={authError}>
+              {(controlProps) => (
+                <input
+                  {...controlProps}
+                  name="password"
+                  type="password"
+                  autoComplete={setup ? 'new-password' : 'current-password'}
+                  placeholder={setup ? '至少 10 位字符' : '输入密码'}
+                  required
+                  minLength={setup ? 10 : 1}
+                  onChange={() => {
+                    if (authError) setAuthError('');
+                  }}
+                />
+              )}
+            </FormField>
+            {setup && (
+              <FormField
+                label="首次设置密钥"
+                className="field"
+                hint="仅首次建立账号需要，由服务器管理员提供。"
+              >
+                {(controlProps) => (
+                  <input
+                    {...controlProps}
+                    name="setupToken"
+                    type="password"
+                    placeholder="部署时生成的设置密钥"
+                    required
+                    autoComplete="off"
+                    onChange={() => {
+                      if (authError) setAuthError('');
+                    }}
+                  />
+                )}
+              </FormField>
             )}
             <button className="button primary wide" disabled={busy || !serverReady}>
               {busy ? <LoaderCircle className="spin" size={18} /> : null}

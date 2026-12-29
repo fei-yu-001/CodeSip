@@ -11,6 +11,7 @@ import {
   Tablet,
 } from 'lucide-react';
 import { devices, pairingCode } from '../demo';
+import { useLiveAnnouncer } from '../../../shared/ui/LiveAnnouncer';
 
 function DeviceGlyph({ platform }: { platform: string }) {
   if (platform.includes('Windows')) return <Laptop size={19} />;
@@ -19,6 +20,7 @@ function DeviceGlyph({ platform }: { platform: string }) {
 }
 
 export default function Devices() {
+  const { announce } = useLiveAnnouncer();
   const [revoked, setRevoked] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
   const [code, setCode] = useState(pairingCode);
@@ -27,6 +29,7 @@ export default function Devices() {
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
+      announce('配对码已复制', 'polite');
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
       setCopied(false);
@@ -36,6 +39,7 @@ export default function Devices() {
   const refreshCode = () => {
     const next = String(Math.floor(100000 + Math.random() * 900000));
     setCode(next);
+    announce('配对码已刷新', 'polite');
   };
 
   const activeCount = devices.length - revoked.length;
@@ -120,7 +124,10 @@ export default function Devices() {
                   <button
                     className="ghost-button danger"
                     disabled={removed}
-                    onClick={() => setRevoked((current) => [...current, device.id])}
+                    onClick={() => {
+                      setRevoked((current) => [...current, device.id]);
+                      announce(`已吊销设备 ${device.name}`, 'polite');
+                    }}
                   >
                     <ShieldOff size={14} />
                     <span>吊销</span>

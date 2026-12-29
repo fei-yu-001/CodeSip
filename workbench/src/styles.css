@@ -2060,6 +2060,12 @@ kbd {
   margin-top: 6px;
 }
 
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .field-label {
   font-size: 11.5px;
   color: var(--ink-secondary);

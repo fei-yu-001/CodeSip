@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Plus, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { defaultTheme, wallpapers, type ThemeSettings } from './theme';
+import { FormField } from '../../shared/ui/FormField';
+import { useLiveAnnouncer } from '../../shared/ui/LiveAnnouncer';
 
 const ALLOWED_WALLPAPER_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
 const MAX_WALLPAPER_BYTES = 8 * 1024 * 1024;
@@ -14,6 +16,7 @@ interface Props {
 }
 
 export default function ThemeWorkshop({ theme, previewTitle, docked, onChange, onClose }: Props) {
+  const { announce } = useLiveAnnouncer();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const customUrlRef = useRef<string | null>(null);
   const [uploadError, setUploadError] = useState('');
@@ -48,8 +51,10 @@ export default function ThemeWorkshop({ theme, previewTitle, docked, onChange, o
   const triggerSync = () => {
     if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     setSyncState('syncing');
+    announce('正在推送至手机与桌面端…', 'polite');
     syncTimerRef.current = window.setTimeout(() => {
       setSyncState('synced');
+      announce('已推送至 鸿蒙移动端 (ArkUI) 与桌面端', 'polite');
       syncTimerRef.current = window.setTimeout(() => setSyncState('idle'), 2600);
     }, 520);
   };
@@ -103,25 +108,39 @@ export default function ThemeWorkshop({ theme, previewTitle, docked, onChange, o
           })}
         </div>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/avif"
-          className="sr-only"
-          onChange={(event) => {
-            handleUpload(event.target.files?.[0]);
-            event.target.value = '';
-          }}
-        />
-        <button
-          type="button"
-          className={`upload-wallpaper-btn ${isCustom ? 'active' : ''}`}
-          onClick={() => fileInputRef.current?.click()}
+        <FormField
+          label="上传自定义壁纸"
+          className="form-field"
+          labelClassName="sr-only"
+          error={uploadError}
+          errorClassName="form-error"
         >
-          <Plus size={14} />
-          <span>{isCustom ? `已选：${theme.wallpaperLabel ?? '自定义壁纸'}` : '上传自定义壁纸'}</span>
-        </button>
-        {uploadError && <p className="form-error">{uploadError}</p>}
+          {(controlProps) => (
+            <>
+              <input
+                {...controlProps}
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/avif"
+                className="sr-only"
+                onChange={(event) => {
+                  handleUpload(event.target.files?.[0]);
+                  event.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                className={`upload-wallpaper-btn ${isCustom ? 'active' : ''}`}
+                onClick={() => fileInputRef.current?.click()}
+                aria-invalid={controlProps['aria-invalid']}
+                aria-describedby={controlProps['aria-describedby']}
+              >
+                <Plus size={14} />
+                <span>{isCustom ? `已选：${theme.wallpaperLabel ?? '自定义壁纸'}` : '上传自定义壁纸'}</span>
+              </button>
+            </>
+          )}
+        </FormField>
       </section>
 
       <section className="workshop-section slider-section">

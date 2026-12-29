@@ -29,10 +29,24 @@ import Overview from './pages/Overview';
 import Devices from './pages/Devices';
 import AiHub from './pages/AiHub';
 import SettingsPage from './pages/Settings';
+import {
+  LiveAnnouncement,
+  LiveAnnouncerProvider,
+  useLiveAnnouncer,
+} from '../../shared/ui/LiveAnnouncer';
 
 const Reader = lazy(() => import('./pages/Reader'));
 const Conflicts = lazy(() => import('./pages/Conflicts'));
 const Share = lazy(() => import('./pages/Share'));
+
+function ModuleLoadingFallback() {
+  return (
+    <section className="panel">
+      <LiveAnnouncement message="正在加载模块…" />
+      <p className="metric-hint">正在加载模块…</p>
+    </section>
+  );
+}
 
 interface NavItem {
   path: string;
@@ -64,7 +78,8 @@ function BrandBookGlyph() {
   );
 }
 
-export default function App() {
+function AppContent() {
+  const { announce } = useLiveAnnouncer();
   const path = useRoute();
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [theme, setTheme] = useState<ThemeSettings>(defaultTheme);
@@ -77,6 +92,10 @@ export default function App() {
   const [demoVault, setDemoVault] = useState<DemoVault | null>(null);
   const [decryptedNotes, setDecryptedNotes] = useState<DecryptedNote[]>([]);
   const { vault, unlocked } = useVault();
+
+  useEffect(() => {
+    if (!capabilities) announce('正在连接工作台…', 'polite');
+  }, [capabilities, announce]);
 
   useEffect(() => {
     void loadCapabilities().then(setCapabilities);
@@ -224,13 +243,7 @@ export default function App() {
       <div className="app-frame share-frame" style={themeVars(theme)}>
         <div className="wallpaper" aria-hidden="true" />
         {capabilities.modules.share ? (
-          <Suspense
-            fallback={
-              <section className="panel">
-                <p className="metric-hint">正在加载模块…</p>
-              </section>
-            }
-          >
+          <Suspense fallback={<ModuleLoadingFallback />}>
             <Share token={path.slice(3)} />
           </Suspense>
         ) : (
@@ -522,13 +535,7 @@ export default function App() {
           </div>
 
           <main className={`canvas ${isReaderRoute && unlocked ? 'canvas-reader' : ''}`}>
-            <Suspense
-              fallback={
-                <section className="panel">
-                  <p className="metric-hint">正在加载模块…</p>
-                </section>
-              }
-            >
+            <Suspense fallback={<ModuleLoadingFallback />}>
               {content}
             </Suspense>
           </main>
@@ -566,5 +573,13 @@ export default function App() {
 
       <CommandPalette open={paletteOpen} items={commands} onClose={() => setPaletteOpen(false)} />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <LiveAnnouncerProvider>
+      <AppContent />
+    </LiveAnnouncerProvider>
   );
 }

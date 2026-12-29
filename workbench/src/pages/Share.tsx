@@ -6,6 +6,7 @@ import { KeyRound, Lock, LockOpen, ShieldCheck } from 'lucide-react';
 import CodeBlock from '../CodeBlock';
 import { createShareSnapshot, decryptShareSnapshot, parseShareKey } from '../crypto';
 import { navigate } from '../router';
+import { useLiveAnnouncer } from '../../../shared/ui/LiveAnnouncer';
 
 const SHARE_SNAPSHOT = `# 局域网同步协议笔记
 
@@ -38,6 +39,7 @@ type State =
 // Read-only snapshot page: the decryption key travels in the URL fragment and
 // is never sent to the server. The prototype encrypts the snapshot in memory.
 export default function Share({ token }: Props) {
+  const { announce } = useLiveAnnouncer();
   const [state, setState] = useState<State>({ status: 'loading' });
   const [hash, setHash] = useState(window.location.hash);
   const [snapshot, setSnapshot] = useState<{ blob: Uint8Array; key: string } | null>(null);
@@ -78,6 +80,16 @@ export default function Share({ token }: Props) {
       cancelled = true;
     };
   }, [snapshot, hash]);
+
+  useEffect(() => {
+    if (state.status === 'loading') {
+      announce('正在读取加密快照…', 'polite');
+    } else if (state.status === 'open') {
+      announce('已在浏览器内存中解密', 'polite');
+    } else if (state.status === 'invalid') {
+      announce('密钥无法解开快照', 'assertive');
+    }
+  }, [state.status, announce]);
 
   return (
     <main className="share-page paper">
