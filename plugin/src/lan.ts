@@ -17,6 +17,7 @@ export interface LanAnnotation {
 }
 export interface LanHandlers {
   manifest(): Promise<LanFile[]>;
+  fileCount(): Promise<number> | number;
   allowsNote(path: string): boolean;
   readFile(path: string): Promise<Uint8Array | null>;
   writeAnnotations(files: { path: string; notes: LanAnnotation[] }[]): Promise<number>;
@@ -157,13 +158,13 @@ export class LanServer {
       return;
     }
     if (request.method === 'GET' && url.pathname === '/status') {
-      const files = await this.handlers.manifest();
+      const files = await this.handlers.fileCount();
       this.send(response, 200, {
         app: 'codesip-lan',
         version: 1,
         name: this.identity.name,
         libraryId: this.identity.libraryId,
-        files: files.length,
+        files,
       });
       return;
     }
