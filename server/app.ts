@@ -112,8 +112,8 @@ export async function buildApp(options: AppOptions) {
         throw new ApiError(403, '此令牌仅能同步绑定的笔记库');
     }
   });
-  const setSession = (reply: any, user: User) =>
-    reply.setCookie('codesip_session', store.session(user.id), {
+  const setSession = (reply: any, user: User, token = store.session(user.id)) =>
+    reply.setCookie('codesip_session', token, {
       path: '/',
       httpOnly: true,
       secure: !!options.production,
@@ -172,7 +172,7 @@ export async function buildApp(options: AppOptions) {
     const platform = req.body?.platform || 'web';
     const reg = store.syncServer.registerDevice(user.id, deviceId, deviceName, platform);
     const token = store.session(user.id);
-    setSession(reply, user);
+    setSession(reply, user, token);
     return {
       access_token: token,
       refresh_token: token,
@@ -233,10 +233,12 @@ export async function buildApp(options: AppOptions) {
   });
   app.get('/api/session', async (req) => ({ user: req.identity!.user }));
   app.post('/api/auth/logout', async (req, reply) => {
-    if (req.cookies.codesip_session)
-      store.db
-        .prepare('DELETE FROM sessions WHERE hash=?')
-        .run(digest(req.cookies.codesip_session));
+    const bearer = req.headers.authorization?.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7)
+      : undefined;
+    const remove = store.db.prepare('DELETE FROM sessions WHERE hash=?');
+    if (req.cookies.codesip_session) remove.run(digest(req.cookies.codesip_session));
+    if (bearer) remove.run(digest(bearer));
     reply.clearCookie('codesip_session', { path: '/' });
     return { ok: true };
   });
