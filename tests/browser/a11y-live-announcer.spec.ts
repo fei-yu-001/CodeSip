@@ -201,12 +201,15 @@ test('web app exposes persistent live regions, AuthScreen and ImportDialog FormF
   await page.getByRole('button', { name: '检查服务器地址', exact: true }).click();
   await expect(politeRegion).toContainText('服务器已连接');
   await page.getByLabel('账号', { exact: true }).fill('browser');
+  const usernameInput = page.getByLabel('账号', { exact: true });
   const passwordInput = page.getByLabel('密码', { exact: true });
   await passwordInput.fill('wrong-password');
   await page.getByRole('button', { name: '登录并同步', exact: true }).click();
   await expect(passwordInput).toHaveAttribute('aria-invalid', 'true');
+  await expect(usernameInput).toHaveAttribute('aria-invalid', 'true');
   const pwDescribedBy = await passwordInput.getAttribute('aria-describedby');
   expect(pwDescribedBy).toBeTruthy();
+  await expect(usernameInput).toHaveAttribute('aria-describedby', pwDescribedBy!);
   const pwError = page.locator(`[id="${pwDescribedBy}"]`);
   await expect(pwError).toHaveAttribute('role', 'alert');
   await expect(pwError).toContainText('账号或密码不正确');
@@ -237,6 +240,8 @@ test('web app exposes persistent live regions, AuthScreen and ImportDialog FormF
   await expect(page.locator(`[id="${errorId}"]`)).toHaveAttribute('role', 'alert');
   await expect(page.locator(`[id="${errorId}"]`)).toContainText('请选择 Markdown、文本或 ZIP 文件');
   await importDialog.getByRole('button', { name: '关闭' }).click();
+  await expect(importDialog).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => history.state?.codesipLayer)).toBeUndefined();
 
   // Create a small note library, open it, and run a zero-match in-document search
   const created = await page.request.post('/api/import?kind=notes&name=a11y-search-test', {

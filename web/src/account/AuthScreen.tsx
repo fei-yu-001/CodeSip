@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, LoaderCircle } from 'lucide-react';
 import Brand from '../Brand';
 import type { Credentials } from './useAccountSession';
@@ -27,6 +27,8 @@ export default function AuthScreen({
   checkServer: (value: string) => Promise<boolean>;
 }) {
   const { announce } = useLiveAnnouncer();
+  const passwordFieldId = useId();
+  const authErrorId = `${passwordFieldId}-error`;
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [authError, setAuthError] = useState('');
@@ -117,13 +119,14 @@ export default function AuthScreen({
                   minLength={3}
                   maxLength={64}
                   aria-invalid={authError ? true : undefined}
+                  aria-describedby={authError ? authErrorId : controlProps['aria-describedby']}
                   onChange={() => {
                     if (authError) setAuthError('');
                   }}
                 />
               )}
             </FormField>
-            <FormField label="密码" className="field" error={authError}>
+            <FormField id={passwordFieldId} label="密码" className="field" error={authError}>
               {(controlProps) => (
                 <input
                   {...controlProps}
