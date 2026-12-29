@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import {
   LanSyncServer,
@@ -7,6 +8,7 @@ import {
   verifyChallengeResponse,
 } from '../server/lanServer';
 import { LocalIndexer } from '../server/indexer';
+import { MAX_FILE, MAX_TEXT } from '../server/paths';
 
 test('M4 BLE challenge-response verification and LAN high-speed sync server', async () => {
   const secret = 'fedcba9876543210fedcba9876543210';
@@ -116,4 +118,150 @@ const x = 10;
   assert.ok(noteFiles.get('notes/review.md')?.includes('斐哥手机在复习时划线批注'));
 
   await lanServer.close();
+});
+
+test('verifyChallengeResponse rejects stale, future, non-finite timestamps and invalid signatures', () => {
+  const secret = 'fedcba9876543210fedcba9876543210';
+  const nonce = 'random-nonce-16b';
+  const now = Date.now();
+
+  // Valid fresh challenge
+  const freshSig = generateChallengeSignature(secret, nonce, now);
+  assert.equal(verifyChallengeResponse(secret, nonce, now, freshSig), true);
+
+  // Stale timestamp (24h old)
+  const staleTimestamp = now - 24 * 60 * 60 * 1000;
+  const staleSig = generateChallengeSignature(secret, nonce, staleTimestamp);
+  assert.equal(verifyChallengeResponse(secret, nonce, staleTimestamp, staleSig), false);
+
+  // Far-future timestamp (10m ahead)
+  const futureTimestamp = now + 10 * 60 * 1000;
+  const futureSig = generateChallengeSignature(secret, nonce, futureTimestamp);
+  assert.equal(verifyChallengeResponse(secret, nonce, futureTimestamp, futureSig), false);
+
+  // Non-finite timestamps
+  assert.equal(verifyChallengeResponse(secret, nonce, Number.NaN, freshSig), false);
+  assert.equal(verifyChallengeResponse(secret, nonce, Number.POSITIVE_INFINITY, freshSig), false);
+  assert.equal(verifyChallengeResponse(secret, nonce, Number.NEGATIVE_INFINITY, freshSig), false);
+
+  // Mismatched-length and non-string signatures
+  assert.equal(verifyChallengeResponse(secret, nonce, now, 'short'), false);
+  assert.equal(verifyChallengeResponse(secret, nonce, now, `${freshSig}00`), false);
+  assert.equal(verifyChallengeResponse(secret, nonce, now, '测'.repeat(freshSig.length)), false);
+  assert.equal(verifyChallengeResponse(secret, nonce, now, null as unknown as string), false);
+});
+
+test('LanSyncServer rejects traversal/excluded paths, invalid content, malformed JSON, and oversized bodies', async () => {
+  const db = new DatabaseSync(':memory:');
+  const indexer = new LocalIndexer(db);
+  const writtenPaths: string[] = [];
+
+  const lanServer = new LanSyncServer({
+    deviceName: 'HardeningTestPC',
+    deviceSecret: 'fedcba9876543210fedcba9876543210',
+    indexer,
+    readNoteFile: async () => null,
+    writeNoteFile: async (p) => {
+      writtenPaths.push(p);
+    },
+    readAssetFile: async () => null,
+  });
+
+  const port = await lanServer.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const sessionToken = lanServer.issueSessionToken();
+  const headers = {
+    'X-Session-Token': sessionToken,
+    'Content-Type': 'application/json',
+  };
+
+  try {
+    // 1. Path traversal rejected with HTTP 400 and writeNoteFile not called
+    const traversalRes = await fetch(`${baseUrl}/local/sync/push-note`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ filePath: '../inert-marker.md', content: 'INERT_MARKER' }),
+    });
+    assert.equal(traversalRes.status, 400);
+    assert.equal(writtenPaths.length, 0);
+
+    // 2. Excluded path (.git/config) rejected with HTTP 400 and writeNoteFile not called
+    const excludedRes = await fetch(`${baseUrl}/local/sync/push-note`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ filePath: '.git/config', content: 'INERT_MARKER' }),
+    });
+    assert.equal(excludedRes.status, 400);
+    assert.equal(writtenPaths.length, 0);
+
+    // 3. Non-string content rejected with HTTP 400
+    const badContentRes = await fetch(`${baseUrl}/local/sync/push-note`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ filePath: 'notes/valid.md', content: 12345 }),
+    });
+    assert.equal(badContentRes.status, 400);
+    assert.equal(writtenPaths.length, 0);
+
+    // 4. Content exceeding MAX_TEXT rejected with HTTP 400
+    const oversizedContentRes = await fetch(`${baseUrl}/local/sync/push-note`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ filePath: 'notes/too-big.md', content: 'a'.repeat(MAX_TEXT + 1) }),
+    });
+    assert.equal(oversizedContentRes.status, 400);
+    assert.equal(writtenPaths.length, 0);
+
+    // 5. Malformed JSON rejected with HTTP 400 (not 500)
+    const malformedRes = await fetch(`${baseUrl}/local/sync/push-note`, {
+      method: 'POST',
+      headers,
+      body: '{"filePath": "notes/broken.md",',
+    });
+    assert.equal(malformedRes.status, 400);
+    assert.equal(writtenPaths.length, 0);
+
+    // 6. Oversized body (> MAX_FILE) with Content-Length rejected with HTTP 413
+    const oversizedBody = JSON.stringify({
+      filePath: 'notes/huge.md',
+      content: 'x'.repeat(MAX_FILE + 1024),
+    });
+    const oversizedRes = await fetch(`${baseUrl}/local/sync/push-note`, {
+      method: 'POST',
+      headers,
+      body: oversizedBody,
+    });
+    assert.equal(oversizedRes.status, 413);
+    assert.equal(writtenPaths.length, 0);
+
+    // 7. Oversized chunked body (no Content-Length) rejected with HTTP 413
+    const chunkedStatus = await new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port,
+          path: '/local/sync/diff',
+          method: 'POST',
+          headers: {
+            'X-Session-Token': sessionToken,
+            'Content-Type': 'application/json',
+            'Transfer-Encoding': 'chunked',
+          },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        },
+      );
+      req.on('error', reject);
+      const chunk = Buffer.alloc(1024 * 1024, 'a');
+      for (let i = 0; i < 9; i++) {
+        req.write(chunk);
+      }
+      req.end();
+    });
+    assert.equal(chunkedStatus, 413);
+  } finally {
+    await lanServer.close();
+  }
 });
