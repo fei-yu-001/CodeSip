@@ -8,6 +8,9 @@ import {
 } from './readerIdentity';
 import { LOCAL_USER_ID } from './localAccount';
 import { persistNative } from './mobile/nativeStorage';
+import { runWithConcurrency } from './sync/concurrency';
+
+const ANNOTATION_CONCURRENCY = 4;
 
 export type AnnotationSyncStatus = 'synced' | 'pending' | 'conflict' | 'deleting';
 export interface Annotation {
@@ -74,7 +77,7 @@ class AnnotationStore {
   private listeners = new Set<() => void>();
   private tail: Promise<void> = Promise.resolve();
   private disposed = false;
-  private requestController?: AbortController;
+  private requestControllers = new Set<AbortController>();
   private state: { annotations: Annotation[]; error: string };
   notify: (message: string) => void;
   constructor(
@@ -98,7 +101,8 @@ class AnnotationStore {
   };
   dispose() {
     this.disposed = true;
-    this.requestController?.abort();
+    for (const controller of this.requestControllers) controller.abort();
+    this.requestControllers.clear();
     this.listeners.clear();
   }
   private get base() {
@@ -106,7 +110,7 @@ class AnnotationStore {
   }
   private async request<T>(url: string, init: RequestInit = {}) {
     const controller = new AbortController();
-    this.requestController = controller;
+    this.requestControllers.add(controller);
     const timer = setTimeout(() => controller.abort(), 20000);
     try {
       return await api<T>(url, {
@@ -115,7 +119,7 @@ class AnnotationStore {
       });
     } finally {
       clearTimeout(timer);
-      if (this.requestController === controller) this.requestController = undefined;
+      this.requestControllers.delete(controller);
     }
   }
   private enqueue<T>(task: () => Promise<T>, cancelled: T): Promise<T> {
@@ -269,15 +273,20 @@ class AnnotationStore {
     const ids = this.state.annotations
       .filter((item) => item.syncStatus === 'pending' || item.syncStatus === 'deleting')
       .map((item) => item.id);
-    for (const id of ids) {
-      signal?.throwIfAborted();
-      if (this.disposed) return;
-      const item = this.state.annotations.find((value) => value.id === id);
-      if (!item || (item.syncStatus !== 'pending' && item.syncStatus !== 'deleting')) continue;
-      if (item.syncStatus === 'deleting') await this.deleteRemote(item, signal);
-      else await this.saveRemote(item, signal);
-      signal?.throwIfAborted();
-    }
+    await runWithConcurrency(
+      ids,
+      ANNOTATION_CONCURRENCY,
+      async (id) => {
+        signal?.throwIfAborted();
+        if (this.disposed) return;
+        const item = this.state.annotations.find((value) => value.id === id);
+        if (!item || (item.syncStatus !== 'pending' && item.syncStatus !== 'deleting')) return;
+        if (item.syncStatus === 'deleting') await this.deleteRemote(item, signal);
+        else await this.saveRemote(item, signal);
+        signal?.throwIfAborted();
+      },
+      signal,
+    );
   }
   private failed(item: Annotation, error: unknown) {
     if (this.disposed) return;
@@ -434,16 +443,22 @@ export async function syncLibraryAnnotations(
   signal?: AbortSignal,
 ) {
   let pending = 0;
-  for (const identity of readerIdentities('annotations', userId, libraryId)) {
-    const store = annotationStore(readerKey('annotations', identity), identity, () => {});
-    signal?.throwIfAborted();
-    await store.sync(signal);
-    signal?.throwIfAborted();
-    const state = store.getSnapshot();
-    pending += state.error
-      ? 1
-      : state.annotations.filter((item) => item.syncStatus !== 'synced').length;
-  }
+  const identities = readerIdentities('annotations', userId, libraryId);
+  await runWithConcurrency(
+    identities,
+    ANNOTATION_CONCURRENCY,
+    async (identity) => {
+      const store = annotationStore(readerKey('annotations', identity), identity, () => {});
+      signal?.throwIfAborted();
+      await store.sync(signal);
+      signal?.throwIfAborted();
+      const state = store.getSnapshot();
+      pending += state.error
+        ? 1
+        : state.annotations.filter((item) => item.syncStatus !== 'synced').length;
+    },
+    signal,
+  );
   if (pending) throw new Error(`${pending} 条批注仍待处理，请检查冲突或重试同步`);
 }
 export function mergeLibraryAnnotations(

@@ -1,7 +1,7 @@
 import type { User, Manifest, Library, FileEntry } from '../../../shared/types';
 import { HttpError } from './http';
 import { cacheGeneration } from './session';
-import { cached, save, cacheAccess, cacheDatabase } from './localCache';
+import { cached, cachedKeysByPrefix, save, saveBatch, cacheAccess, cacheDatabase } from './localCache';
 import { abortError } from './abort';
 import { isLocalUser } from '../localAccount';
 import {
@@ -10,8 +10,43 @@ import {
 import { readNativeBlob } from '../mobile/nativeBlobs';
 import { serverApiUrl } from '../serverSettings';
 import type { LibraryListing } from './libraryCatalog';
+import { runWithConcurrency } from '../sync/concurrency';
+
+const DOWNLOAD_CONCURRENCY = 6;
+const DOWNLOAD_BATCH_SIZE = 32;
+
 export const manifestKey = (user: User, id: string) => `${user.id}:manifest:${id}`;
 const blobKey = (user: User, id: string, hash: string) => `${user.id}:blob:${id}:${hash}`;
+async function fetchRemoteFileBlob(
+  id: string,
+  entry: FileEntry,
+  signal: AbortSignal | undefined,
+  generation: number,
+): Promise<Blob> {
+  const response = await fetch(
+    serverApiUrl(`/libraries/${id}/file?path=${encodeURIComponent(entry.path)}&hash=${entry.hash}`),
+    {
+      credentials: 'include',
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(45000)])
+        : AbortSignal.timeout(45000),
+    },
+  );
+  if (!response.ok)
+    throw new HttpError(
+      response.status,
+      (await response.json().catch(() => ({ error: '文件读取失败' }))).error,
+    );
+  const bytes = await response.arrayBuffer();
+  if (signal?.aborted) throw abortError(signal);
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+  if (signal?.aborted) throw abortError(signal);
+  if (hash !== entry.hash) throw new Error('文件刚刚更新，请同步后重试');
+  if (generation !== cacheGeneration()) throw abortError(signal);
+  return new Blob([bytes], { type: entry.mediaType });
+}
 export async function fileBlob(
   user: User,
   id: string,
@@ -49,29 +84,7 @@ export async function fileBlob(
   }
   if (!network || isLocalUser(user))
     throw new Error('这份文件尚未保存到本机，请重新导入或恢复本机资料库');
-  const response = await fetch(
-    serverApiUrl(`/libraries/${id}/file?path=${encodeURIComponent(entry.path)}&hash=${entry.hash}`),
-    {
-      credentials: 'include',
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(45000)])
-        : AbortSignal.timeout(45000),
-    },
-  );
-  if (!response.ok)
-    throw new HttpError(
-      response.status,
-      (await response.json().catch(() => ({ error: '文件读取失败' }))).error,
-    );
-  const bytes = await response.arrayBuffer();
-  if (signal?.aborted) throw abortError(signal);
-  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) =>
-    b.toString(16).padStart(2, '0'),
-  ).join('');
-  if (signal?.aborted) throw abortError(signal);
-  if (hash !== entry.hash) throw new Error('文件刚刚更新，请同步后重试');
-  if (generation !== cacheGeneration()) throw abortError(signal);
-  const blob = new Blob([bytes], { type: entry.mediaType });
+  const blob = await fetchRemoteFileBlob(id, entry, signal, generation);
   try {
     await save(blobKey(user, id, entry.hash), blob);
   } catch {
@@ -89,58 +102,124 @@ export async function downloadLibrary(
   scope: 'all' | 'saved' = 'all',
 ) {
   const generation = cacheGeneration();
+  const prefix = `${user.id}:blob:${manifest.library.id}:`;
   let files = manifest.files;
+  let existingHashes: Set<string>;
   if (scope === 'saved') {
-    const [previous, offline] = await Promise.all([
+    const [previous, offline, keys] = await Promise.all([
       cached<Manifest>(manifestKey(user, manifest.library.id)),
       cached<{ revision: number }>(`${user.id}:offline:${manifest.library.id}`),
+      cachedKeysByPrefix(prefix),
     ]);
+    existingHashes = new Set(keys.map((key) => key.slice(prefix.length)));
     // A deliberately saved full archive stays complete across revisions.
     // Ordinary sync updates only files already read or saved on this device.
     if (!previous || offline?.revision !== previous.library.revision) {
-      const prefix = `${user.id}:blob:${manifest.library.id}:`;
-      const keys = await cacheAccess<IDBValidKey[]>('readonly', (store) =>
-        store.getAllKeys(IDBKeyRange.bound(prefix, prefix + '\uffff')),
-      );
-      const hashes = new Set(keys.map((key) => String(key).slice(prefix.length)));
       const oldHashes = new Map(previous?.files.map((file) => [file.path, file.hash]));
       files = manifest.files.filter(
-        (file) => hashes.has(file.hash) || hashes.has(oldHashes.get(file.path) || ''),
+        (file) => existingHashes.has(file.hash) || existingHashes.has(oldHashes.get(file.path) || ''),
       );
     }
+  } else {
+    const keys = await cachedKeysByPrefix(prefix);
+    existingHashes = new Set(keys.map((key) => key.slice(prefix.length)));
   }
   if (signal?.aborted || generation !== cacheGeneration()) throw abortError(signal);
   const controller = new AbortController();
   const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-  let cursor = 0,
-    done = 0;
-  const results = await Promise.allSettled(
-    Array.from({ length: 2 }, async () => {
+  const pendingWrites: Array<[string, unknown]> = [];
+  const inFlightByHash = new Map<string, Promise<void>>();
+  let flushTail: Promise<void> = Promise.resolve();
+  const enqueueWrite = (key: string, value: unknown) => {
+    pendingWrites.push([key, value]);
+    if (pendingWrites.length < DOWNLOAD_BATCH_SIZE) return;
+    const chunk = pendingWrites.splice(0, DOWNLOAD_BATCH_SIZE);
+    const write = flushTail.then(async () => {
+      if (combined.aborted || generation !== cacheGeneration()) throw abortError(combined);
       try {
-        while (cursor < files.length) {
-          if (combined.aborted || generation !== cacheGeneration()) throw abortError(combined);
-          const file = files[cursor++];
-          await fileBlob(user, manifest.library.id, file, true, combined, true);
-          progress(++done, files.length);
-        }
-      } catch (error) {
-        controller.abort(error);
-        throw error;
+        await saveBatch(chunk, DOWNLOAD_BATCH_SIZE);
+      } catch {
+        if (combined.aborted || generation !== cacheGeneration()) throw abortError(combined);
+        throw new Error('本机存储空间不足，文件未能保存；已有存档保留');
       }
-    }),
-  );
-  const failed = results.find(
-    (result): result is PromiseRejectedResult => result.status === 'rejected',
-  );
-  if (failed) throw controller.signal.reason ?? failed.reason;
-  if (combined.aborted || generation !== cacheGeneration()) throw abortError(combined);
-  await save(manifestKey(user, manifest.library.id), manifest);
-  if (combined.aborted || generation !== cacheGeneration()) throw abortError(combined);
-  if (files.length === manifest.files.length)
-    await save(`${user.id}:offline:${manifest.library.id}`, {
-      revision: manifest.library.revision,
-      date: new Date().toISOString(),
     });
+    flushTail = write.catch((error) => {
+      controller.abort(error);
+      throw error;
+    });
+  };
+  let done = 0;
+  try {
+    await runWithConcurrency(
+      files,
+      DOWNLOAD_CONCURRENCY,
+      async (file) => {
+        try {
+          if (combined.aborted || generation !== cacheGeneration()) throw abortError(combined);
+          if (existingHashes.has(file.hash)) {
+            const hit = await cached<Blob>(
+              blobKey(user, manifest.library.id, file.hash),
+            ).catch(() => undefined);
+            if (combined.aborted || generation !== cacheGeneration()) throw abortError(combined);
+            if (hit instanceof Blob && hit.size === file.size) {
+              progress(++done, files.length);
+              return;
+            }
+          }
+          if (isLocalUser(user))
+            throw new Error('这份文件尚未保存到本机，请重新导入或恢复本机资料库');
+          let download = inFlightByHash.get(file.hash);
+          if (!download) {
+            download = (async () => {
+              const blob = await fetchRemoteFileBlob(
+                manifest.library.id,
+                file,
+                combined,
+                generation,
+              );
+              if (combined.aborted || generation !== cacheGeneration())
+                throw abortError(combined);
+              existingHashes.add(file.hash);
+              enqueueWrite(blobKey(user, manifest.library.id, file.hash), blob);
+            })();
+            inFlightByHash.set(file.hash, download);
+          }
+          await download;
+          if (combined.aborted || generation !== cacheGeneration()) throw abortError(combined);
+          progress(++done, files.length);
+        } catch (error) {
+          controller.abort(error);
+          throw error;
+        }
+      },
+      combined,
+    );
+  } catch (error) {
+    await flushTail.catch(() => {});
+    throw controller.signal.reason ?? error;
+  }
+  await flushTail;
+  if (combined.aborted || generation !== cacheGeneration()) throw abortError(combined);
+  const finalBatch: Array<[string, unknown]> = [
+    ...pendingWrites,
+    [manifestKey(user, manifest.library.id), manifest],
+  ];
+  if (files.length === manifest.files.length)
+    finalBatch.push([
+      `${user.id}:offline:${manifest.library.id}`,
+      {
+        revision: manifest.library.revision,
+        date: new Date().toISOString(),
+      },
+    ]);
+  try {
+    await saveBatch(finalBatch, DOWNLOAD_BATCH_SIZE);
+  } catch (error) {
+    if (combined.aborted || generation !== cacheGeneration()) throw abortError(combined);
+    if (pendingWrites.length) throw new Error('本机存储空间不足，文件未能保存；已有存档保留');
+    throw error;
+  }
+  if (combined.aborted || generation !== cacheGeneration()) throw abortError(combined);
 }
 // Publish a successful deletion and its local directory in one transaction.
 // Blobs are keyed by hash: identical files must keep their shared cached bytes.

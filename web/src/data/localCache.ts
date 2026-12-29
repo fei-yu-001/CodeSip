@@ -46,6 +46,12 @@ export async function cacheAccess<T>(
   });
 }
 export const cached = <T>(key: string) => cacheAccess<T | undefined>('readonly', (s) => s.get(key));
+export const cachedKeysByPrefix = async (prefix: string): Promise<string[]> => {
+  const keys = await cacheAccess<IDBValidKey[]>('readonly', (s) =>
+    s.getAllKeys(IDBKeyRange.bound(prefix, prefix + '\uffff')),
+  );
+  return keys.map(String);
+};
 export const save = async (key: string, value: unknown) => {
   await cacheAccess('readwrite', (s) => s.put(value, key));
   if (!mirrorableStorageKey(key)) return;
@@ -53,6 +59,40 @@ export const save = async (key: string, value: unknown) => {
     persistNative(key, JSON.stringify(value));
   } catch {
     /* The native backup is optional; IndexedDB already holds the value. */
+  }
+};
+export const saveBatch = async (
+  entries: ReadonlyArray<readonly [string, unknown]>,
+  chunkSize = 32,
+) => {
+  if (!entries.length) return;
+  const generation = cacheGeneration();
+  const database = await cacheDatabase();
+  const step = Math.max(1, chunkSize);
+  for (let offset = 0; offset < entries.length; offset += step) {
+    if (generation !== cacheGeneration()) throw abortError();
+    const chunk = entries.slice(offset, offset + step);
+    await new Promise<void>((resolve, reject) => {
+      const tx = database.transaction('cache', 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || abortError());
+      try {
+        const store = tx.objectStore('cache');
+        for (const [key, value] of chunk) store.put(value, key);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    });
+    for (const [key, value] of chunk) {
+      if (!mirrorableStorageKey(key)) continue;
+      try {
+        persistNative(key, JSON.stringify(value));
+      } catch {
+        /* The native backup is optional; IndexedDB already holds the value. */
+      }
+    }
   }
 };
 export const remove = async (key: string) => {

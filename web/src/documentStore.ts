@@ -3,6 +3,9 @@ import { api, HttpError } from './data/http';
 import { LOCAL_USER_ID } from './localAccount';
 import { persistNative, forgetNative } from './mobile/nativeStorage';
 import { readerKey, readerIdentities, wasReaderLoaded, type ReaderIdentity } from './readerIdentity';
+import { runWithConcurrency } from './sync/concurrency';
+
+const DOCUMENT_CONCURRENCY = 4;
 
 type Draft = Omit<DocumentCopyWrite, 'path'>;
 interface CopyState {
@@ -351,14 +354,20 @@ export async function syncLibraryDocumentCopies(
   signal?: AbortSignal,
 ) {
   let pending = 0;
-  for (const identity of documentIdentities(userId, libraryId)) {
-    signal?.throwIfAborted();
-    const store = documentStore(identity);
-    const synced = await store.sync(undefined, signal);
-    const state = store.getSnapshot();
-    if (!synced || state.draft || state.storageError) pending++;
-    signal?.throwIfAborted();
-  }
+  const identities = documentIdentities(userId, libraryId);
+  await runWithConcurrency(
+    identities,
+    DOCUMENT_CONCURRENCY,
+    async (identity) => {
+      signal?.throwIfAborted();
+      const store = documentStore(identity);
+      const synced = await store.sync(undefined, signal);
+      const state = store.getSnapshot();
+      if (!synced || state.draft || state.storageError) pending++;
+      signal?.throwIfAborted();
+    },
+    signal,
+  );
   if (pending) throw new Error(`${pending} 份编辑版仍待处理，请检查冲突或重试同步`);
 }
 export function mergeLibraryDocumentCopies(

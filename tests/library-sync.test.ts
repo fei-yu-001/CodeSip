@@ -151,15 +151,18 @@ test('current project runs first and pending projects remain eligible', async ()
 });
 test('401 during a feature stops remaining work and never publishes a success', async () => {
   const f = fixture();
-  f.ports.annotations = async () => {
-    throw new HttpError(401, 'expired');
+  f.ports.list = async () => [library('a'), library('b'), library('c')];
+  f.ports.annotations = async (id) => {
+    if (id === 'a') throw new HttpError(401, 'expired');
   };
   await assert.rejects(
-    f.run(),
+    f.run({ currentId: 'a' }),
     (error: unknown) => error instanceof HttpError && error.status === 401,
   );
-  assert.ok(!f.calls.includes('a:documents'));
+  assert.ok(!f.calls.includes('a:state'));
+  assert.ok(!f.calls.includes('a:files'));
   assert.ok(!f.calls.includes('b:manifest'));
+  assert.ok(!f.calls.includes('c:manifest'));
   assert.equal(f.published.length, 0);
 });
 test('account mismatch stops before loading libraries', async () => {
