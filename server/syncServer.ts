@@ -1,7 +1,13 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
-import { digest } from './store';
-import { ApiError } from './paths';
+import { digest, MAX_ACCOUNT_STORAGE, userStorageBytes } from './store';
+import { ApiError, cleanPath, MAX_FILE, MAX_FILES, MAX_TEXT } from './paths';
+
+export const MAX_SYNC_BATCH = 100;
+export const MAX_NOTE_BYTES = MAX_TEXT;
+export const MAX_USER_ASSETS = MAX_FILES;
+export const MAX_USER_NOTES = 10_000;
+export const MAX_USER_CHANGELOG = 20_000;
 
 export interface ServerChangeItem {
   server_seq: number;
@@ -201,15 +207,38 @@ export class SyncServerStore {
   }
 
   saveAsset(userId: string, hash: string, content: Buffer): void {
+    if (content.length > MAX_FILE) throw new ApiError(413, '单个资产不得超过 8 MB');
     const calculated = digest(content);
     if (calculated !== hash) throw new ApiError(400, '资产内容校验失败');
-    this.db
-      .prepare(
-        `INSERT INTO server_assets (asset_hash, user_id, byte_size, content, created_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(user_id, asset_hash) DO NOTHING`,
-      )
-      .run(hash, userId, content.length, content, Date.now());
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = this.db
+        .prepare('SELECT 1 FROM server_assets WHERE user_id = ? AND asset_hash = ?')
+        .get(userId, hash);
+      if (existing) {
+        this.db.exec('COMMIT');
+        return;
+      }
+      const assetCount = (
+        this.db
+          .prepare('SELECT count(*) AS n FROM server_assets WHERE user_id = ?')
+          .get(userId) as { n: number }
+      ).n;
+      if (assetCount >= MAX_USER_ASSETS) throw new ApiError(413, '账号同步资产数量已达上限');
+      const usedBytes = userStorageBytes(this.db, userId);
+      if (usedBytes + content.length > MAX_ACCOUNT_STORAGE)
+        throw new ApiError(413, '账号存储已达 512 MB，请删除不再需要的副本');
+      this.db
+        .prepare(
+          `INSERT INTO server_assets (asset_hash, user_id, byte_size, content, created_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(hash, userId, content.length, content, Date.now());
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
   }
 
   getAsset(userId: string, hash: string): Buffer | undefined {
@@ -231,12 +260,51 @@ export class SyncServerStore {
       updated_at?: number;
     }>,
   ): Array<{ note_id: string; server_seq: number }> {
+    if (typeof deviceId !== 'string' || !deviceId) throw new ApiError(400, '请求数据格式不正确');
+    if (notes.length > MAX_SYNC_BATCH) throw new ApiError(413, '单次同步最多 100 篇笔记');
     if (!notes.length) return [];
-    const deviceName = this.getDeviceName(userId, deviceId);
+
+    const normalized = notes.map((n) => {
+      if (typeof n?.note_id !== 'string' || !n.note_id || n.note_id.length > 255) {
+        throw new ApiError(400, '请求数据格式不正确');
+      }
+      const filePath = cleanPath(n.file_path);
+      const isDeleted = n.is_deleted ? 1 : 0;
+      let content = '';
+      let byteLength = 0;
+      if (!isDeleted) {
+        if (typeof n.content !== 'string') throw new ApiError(400, '请求数据格式不正确');
+        content = n.content;
+        byteLength = Buffer.byteLength(content, 'utf8');
+        if (byteLength > MAX_NOTE_BYTES) throw new ApiError(413, '单篇笔记不得超过 2 MB');
+      }
+      const now = n.updated_at || Date.now();
+      const contentHash = isDeleted ? '' : digest(content);
+      return {
+        noteId: n.note_id,
+        filePath,
+        isDeleted,
+        content,
+        byteLength,
+        contentHash,
+        now,
+      };
+    });
+
     const results: Array<{ note_id: string; server_seq: number }> = [];
 
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      const deviceName = this.getDeviceName(userId, deviceId);
+      let usedBytes = userStorageBytes(this.db, userId);
+      let noteCount = (
+        this.db.prepare('SELECT count(*) AS n FROM server_notes WHERE user_id = ?').get(userId) as {
+          n: number;
+        }
+      ).n;
+      const existingNoteStmt = this.db.prepare(
+        'SELECT length(CAST(content AS BLOB)) AS bytes FROM server_notes WHERE user_id = ? AND note_id = ?',
+      );
       const logStmt = this.db.prepare(`
         INSERT INTO server_changelog (user_id, note_id, file_path, content_hash, device_id, device_name, is_deleted, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -253,34 +321,54 @@ export class SyncServerStore {
           updated_at = excluded.updated_at
       `);
 
-      for (const n of notes) {
-        const isDeleted = n.is_deleted ? 1 : 0;
-        const now = n.updated_at || Date.now();
-        const contentHash = isDeleted ? '' : digest(n.content);
+      for (const n of normalized) {
+        const existing = existingNoteStmt.get(userId, n.noteId) as { bytes: number } | undefined;
+        const isNew = existing === undefined;
+        const oldBytes = existing ? Number(existing.bytes || 0) : 0;
+        if (isNew && noteCount + 1 > MAX_USER_NOTES) {
+          throw new ApiError(413, '账号同步笔记数量已达上限');
+        }
+        const nextUsed = usedBytes - oldBytes + n.byteLength;
+        if (n.byteLength > oldBytes && nextUsed > MAX_ACCOUNT_STORAGE) {
+          throw new ApiError(413, '账号存储已达 512 MB，请删除不再需要的副本');
+        }
 
         const logResult = logStmt.run(
           userId,
-          n.note_id,
-          n.file_path,
-          contentHash,
+          n.noteId,
+          n.filePath,
+          n.contentHash,
           deviceId,
           deviceName,
-          isDeleted,
-          now,
+          n.isDeleted,
+          n.now,
         );
         const serverSeq = Number(logResult.lastInsertRowid);
 
         noteUpsert.run(
-          n.note_id,
+          n.noteId,
           userId,
-          n.file_path,
-          contentHash,
-          n.content || '',
-          isDeleted,
+          n.filePath,
+          n.contentHash,
+          n.content,
+          n.isDeleted,
           serverSeq,
-          now,
+          n.now,
         );
-        results.push({ note_id: n.note_id, server_seq: serverSeq });
+        usedBytes = nextUsed;
+        if (isNew) noteCount += 1;
+        results.push({ note_id: n.noteId, server_seq: serverSeq });
+      }
+
+      const cutoff = this.db
+        .prepare(
+          'SELECT seq FROM server_changelog WHERE user_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?',
+        )
+        .get(userId, MAX_USER_CHANGELOG) as { seq: number } | undefined;
+      if (cutoff) {
+        this.db
+          .prepare('DELETE FROM server_changelog WHERE user_id = ? AND seq <= ?')
+          .run(userId, cutoff.seq);
       }
 
       this.db.exec('COMMIT');

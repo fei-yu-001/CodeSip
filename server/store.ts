@@ -24,7 +24,19 @@ import { SyncServerStore } from './syncServer';
 import { AnnotationStore } from './annotations';
 import { DocumentCopyStore } from './documentCopies';
 const scrypt = promisify(scryptCallback);
+export const MAX_ACCOUNT_STORAGE = 512 * 1024 * 1024;
 export const digest = (input: string | Buffer) => createHash('sha256').update(input).digest('hex');
+export function userStorageBytes(db: DatabaseSync, userId: string): number {
+  const row = db
+    .prepare(
+      `SELECT
+        (SELECT coalesce(sum(f.size), 0) FROM files f JOIN libraries l ON f.library_id = l.id WHERE l.user_id = ?)
+        + (SELECT coalesce(sum(byte_size), 0) FROM server_assets WHERE user_id = ?)
+        + (SELECT coalesce(sum(length(CAST(content AS BLOB))), 0) FROM server_notes WHERE user_id = ?) AS bytes`,
+    )
+    .get(userId, userId, userId) as { bytes: number };
+  return Number(row.bytes || 0);
+}
 export class Store {
   db: DatabaseSync;
   syncServer: SyncServerStore;
@@ -170,7 +182,8 @@ export class Store {
     return row;
   }
   put(id: string, files: ImportedFile[], deleted: string[], expected: number) {
-    const lib = this.db.prepare('SELECT revision FROM libraries WHERE id=?').get(id) as any;
+    const lib = this.db.prepare('SELECT revision,user_id FROM libraries WHERE id=?').get(id) as
+      { revision: number; user_id: string } | undefined;
     if (!lib || lib.revision !== expected)
       throw new ApiError(409, '内容已更新，请重新获取清单后重试');
     const seen = new Set<string>();
@@ -187,6 +200,7 @@ export class Store {
     }
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      const beforeBytes = userStorageBytes(this.db, lib.user_id);
       const write = this.db.prepare(
         'INSERT INTO files VALUES(?,?,?,?,?,?,?) ON CONFLICT(library_id,path) DO UPDATE SET hash=excluded.hash,size=excluded.size,is_text=excluded.is_text,media_type=excluded.media_type,content=excluded.content',
       );
@@ -209,12 +223,8 @@ export class Store {
         .get(id) as any;
       if (stats.n > MAX_FILES || stats.size > MAX_LIBRARY)
         throw new ApiError(413, '项目最多 4000 个文件，合计 256 MB');
-      const account = this.db
-        .prepare(
-          'SELECT coalesce(sum(f.size),0) size FROM files f JOIN libraries l ON f.library_id=l.id WHERE l.user_id=(SELECT user_id FROM libraries WHERE id=?)',
-        )
-        .get(id) as any;
-      if (account.size > 512 * 1024 * 1024)
+      const afterBytes = userStorageBytes(this.db, lib.user_id);
+      if (afterBytes > MAX_ACCOUNT_STORAGE && afterBytes > beforeBytes)
         throw new ApiError(413, '账号存储已达 512 MB，请删除不再需要的副本');
       this.db
         .prepare('UPDATE libraries SET revision=revision+1,updated_at=? WHERE id=?')
