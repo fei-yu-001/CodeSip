@@ -429,6 +429,8 @@ test('the LAN endpoint pairs over a bearer token, serves files and merges pushes
     const status = await (await fetch(`${base}/status`, { headers: auth })).json();
     assert.equal(status.app, 'codesip-lan');
     assert.equal(status.name, '学习');
+    assert.equal(status.files, 2);
+    assert.equal(binaryReads, 0);
     const manifest = await (await fetch(`${base}/manifest`, { headers: auth })).json();
     assert.deepEqual(
       manifest.files.map((file: { path: string }) => file.path),
@@ -545,6 +547,169 @@ test('the LAN endpoint pairs over a bearer token, serves files and merges pushes
       }).on('error', reject);
     });
     assert.equal(oldStatus, 401);
+  } finally {
+    await plugin.stopLan();
+  }
+});
+
+test('LAN /status counts files from vault metadata without binary reads and enforces vault limits', async () => {
+  class TFile {
+    path: string;
+    extension: string;
+    stat: { size: number; mtime: number };
+    constructor(
+      path: string,
+      size: number,
+    ) {
+      this.path = path;
+      this.extension = path.split('.').pop()!;
+      this.stat = { size, mtime: 1 };
+    }
+  }
+  const local = new Map<string, TFile>();
+  const folders = new Set<string>(['学习']);
+  const add = (path: string, size = 16) => {
+    const file = new TFile(path, size);
+    local.set(path, file);
+    return file;
+  };
+  const emitted = await build({
+    entryPoints: ['plugin/src/main.ts'],
+    bundle: true,
+    write: false,
+    platform: 'node',
+    format: 'cjs',
+    external: ['obsidian', 'electron', 'crypto'],
+  });
+  const mod = { exports: {} as any };
+  const mocks = {
+    Plugin: class {},
+    PluginSettingTab: class {},
+    Setting: class {},
+    App: class {},
+    TFile,
+    Notice: class {},
+    requestUrl: async () => {
+      throw new Error('LAN must not use the HTTP API');
+    },
+  };
+  let binaryReads = 0;
+  const localHttp = {
+    createServer(listener: RequestListener) {
+      const server = createServer(listener);
+      const listen = server.listen.bind(server);
+      server.listen = ((port: number, _host: string, ready: () => void) =>
+        listen(port, '127.0.0.1', ready)) as typeof server.listen;
+      return server;
+    },
+  };
+  const localNetwork = {
+    networkInterfaces: () => ({
+      wifi: [{ family: 'IPv4', address: '192.168.1.12', internal: false }],
+    }),
+  };
+  vm.runInNewContext(emitted.outputFiles[0].text, {
+    module: mod,
+    exports: mod.exports,
+    require: (name: string) => {
+      if (name === 'http') return localHttp;
+      if (name === 'os') return localNetwork;
+      return name === 'obsidian' ? mocks : require(name);
+    },
+    Buffer,
+    console,
+    window: { setTimeout, clearTimeout },
+    URL,
+    Date,
+    TextEncoder,
+    TextDecoder,
+    Uint8Array,
+    ArrayBuffer,
+    fetch,
+    navigator: { clipboard: { writeText: async () => {} } },
+  });
+  const Plugin = mod.exports.default;
+  const plugin = new Plugin();
+  plugin.settings = {
+    server: '',
+    libraryId: '',
+    token: '',
+    folder: '学习',
+    automatic: false,
+    boundVault: '',
+    boundFolder: '',
+    bindingId: '',
+    lanEnabled: true,
+    lanToken: '',
+    lanPairingId: '',
+    lanPort: 0,
+    annotationFolder: 'CodeSip Annotations',
+  };
+  plugin.saveData = async () => {};
+  plugin.app = {
+    vault: {
+      getName: () => 'test-vault',
+      getFiles: () => [...local.values()],
+      getAbstractFileByPath: (path: string) =>
+        local.get(path) || (folders.has(path) ? { path } : null),
+      readBinary: async () => {
+        binaryReads++;
+        throw new Error('GET /status must not call readBinary');
+      },
+    },
+    metadataCache: {
+      getFileCache: () => null,
+      getFirstLinkpathDest: () => null,
+    },
+  };
+  try {
+    assert.equal(await plugin.startLan(), true);
+    const pairing = JSON.parse(plugin.lanPairing());
+    const base = `http://127.0.0.1:${pairing.port}`;
+    const auth = { authorization: `Bearer ${pairing.token}` };
+
+    // Large valid vault: 500 notes, zero binary reads
+    for (let i = 0; i < 500; i++) add(`学习/note-${i}.md`, 1024);
+    const okRes = await fetch(`${base}/status`, { headers: auth });
+    assert.equal(okRes.status, 200);
+    const okBody = await okRes.json();
+    assert.deepEqual(okBody, {
+      app: 'codesip-lan',
+      version: 1,
+      name: '学习',
+      libraryId: pairing.libraryId,
+      files: 500,
+    });
+    assert.equal(binaryReads, 0);
+
+    // Reject single file exceeding MAX_LOCAL_FILE (8 MB)
+    local.clear();
+    add('学习/huge.md', 8 * 1024 * 1024 + 1);
+    const hugeRes = await fetch(`${base}/status`, { headers: auth });
+    assert.equal(hugeRes.status, 500);
+    assert.equal(binaryReads, 0);
+
+    // Reject total size exceeding MAX_LOCAL_LIBRARY (64 MB)
+    local.clear();
+    for (let i = 0; i < 9; i++) add(`学习/part-${i}.md`, 8 * 1024 * 1024);
+    const overLibRes = await fetch(`${base}/status`, { headers: auth });
+    assert.equal(overLibRes.status, 500);
+    assert.equal(binaryReads, 0);
+
+    // Reject file count exceeding MAX_LOCAL_FILES (4000)
+    local.clear();
+    for (let i = 0; i < 4001; i++) add(`学习/n-${i}.md`, 16);
+    const overFilesRes = await fetch(`${base}/status`, { headers: auth });
+    assert.equal(overFilesRes.status, 500);
+    assert.equal(binaryReads, 0);
+
+    // Reject when sync folder is removed after LAN starts
+    local.clear();
+    add('学习/ok.md', 16);
+    folders.delete('学习');
+    const missingFolderRes = await fetch(`${base}/status`, { headers: auth });
+    assert.equal(missingFolderRes.status, 500);
+    assert.equal(binaryReads, 0);
   } finally {
     await plugin.stopLan();
   }

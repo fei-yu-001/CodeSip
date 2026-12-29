@@ -262,6 +262,18 @@ export default class CodeSipSync extends Plugin {
       server = new LanServer(
         { pairingId, token: this.settings.lanToken, name, libraryId: pairingId },
         {
+          fileCount: () => {
+            this.ensureFolder(folder);
+            const { wanted } = this.collectWanted(folder);
+            if (wanted.size > MAX_LOCAL_FILES) throw new Error('笔记数量超限');
+            let total = 0;
+            for (const file of wanted.values()) {
+              if (file.stat.size > MAX_LOCAL_FILE) throw new Error('文件过大');
+              total += file.stat.size;
+              if (total > MAX_LOCAL_LIBRARY) throw new Error('笔记库超过同步大小限制');
+            }
+            return wanted.size;
+          },
           manifest: async () => {
             this.ensureFolder(folder);
             const { wanted } = this.collectWanted(folder);
