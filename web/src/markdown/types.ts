@@ -10,8 +10,11 @@ export interface MarkdownDocument {
   chunks: MarkdownChunk[];
   outline: OutlineItem[];
 }
-export type ParseRequest = { type: 'parse'; text: string } | { type: 'next' };
+export type ParseRequest =
+  | { type: 'parse'; requestId: number; text: string }
+  | { type: 'next'; requestId: number }
+  | { type: 'cancel'; requestId: number };
 export type ParseResponse =
-  | { type: 'document'; outline: OutlineItem[]; total: number }
-  | { type: 'chunk'; chunk: MarkdownChunk }
-  | { type: 'error' };
+  | { type: 'document'; requestId: number; outline: OutlineItem[]; total: number }
+  | { type: 'chunk'; requestId: number; chunk: MarkdownChunk }
+  | { type: 'error'; requestId: number };
