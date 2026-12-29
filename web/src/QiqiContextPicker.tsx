@@ -16,6 +16,7 @@ import type { LibraryListing } from './data/libraryCatalog';
 import { cached } from './data/localCache';
 import { cachedLibraries, manifestKey } from './data/libraryRepository';
 import type { QiqiContext } from './qiqiChat';
+import { IconButton } from './AccessibleButtons';
 
 const NOTE_EXT_RE = /\.(md|mdown|markdown|markdn)$/i;
 
@@ -212,14 +213,13 @@ export default function QiqiContextPicker({
           onChange={(event) => setQuery(event.target.value)}
         />
         {query && (
-          <button
-            type="button"
+          <IconButton
             className="qiqi-picker-clear"
             aria-label="清空搜索"
             onClick={() => setQuery('')}
           >
-            <X size={13} aria-hidden="true" />
-          </button>
+            <X size={13} />
+          </IconButton>
         )}
       </div>
 

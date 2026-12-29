@@ -273,10 +273,22 @@ article.markdown.code-only-mode .markdown-content > *:not(.code-block-source):no
   gap: 5px;
 }
 
+.a11y-toggle-btn,
+.a11y-icon-btn {
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .code-tool-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
+  min-width: 24px;
+  min-height: 24px;
   background: var(--md-code-btn-bg);
   border: 1px solid var(--md-code-btn-border);
   color: var(--md-code-muted);
@@ -859,6 +871,11 @@ article.markdown.code-only-mode .markdown-content > *:not(.code-block-source):no
 }
 
 .tree-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
   font-size: 11px;
   padding: 2px 10px;
   border-radius: 12px;
