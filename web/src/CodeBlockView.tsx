@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useDismissibleLayer } from './readerNavigation';
+import { IconButton, ToggleButton } from './AccessibleButtons';
 import {
   Copy,
   Check,
@@ -31,6 +32,8 @@ export function CodeBlockView({
   const [fullscreen, setFullscreen] = useState(false);
   const [fontSize, setFontSize] = useState(13);
   const cardRef = useRef<HTMLDivElement>(null);
+  const fullscreenButtonRef = useRef<HTMLButtonElement>(null);
+  const wasFullscreenRef = useRef(false);
   const placeholderHeight = useRef(200);
   const [copyError, setCopyError] = useState(false);
   const [compareMode, setCompareMode] = useState(false);
@@ -40,10 +43,15 @@ export function CodeBlockView({
 
   useDismissibleLayer(fullscreen, () => setFullscreen(false));
   useEffect(() => {
-    if (!fullscreen) return;
-    const previous = document.activeElement as HTMLElement | null;
-    cardRef.current?.querySelector<HTMLButtonElement>('button[title="退出全屏"]')?.focus();
-    return () => previous?.focus();
+    if (fullscreen) {
+      wasFullscreenRef.current = true;
+      fullscreenButtonRef.current?.focus();
+      return;
+    }
+    if (wasFullscreenRef.current) {
+      wasFullscreenRef.current = false;
+      fullscreenButtonRef.current?.focus();
+    }
   }, [fullscreen]);
 
   const handleCopy = async () => {
@@ -73,25 +81,29 @@ export function CodeBlockView({
 
         <div className="code-block-actions">
           {adjacentImage && (
-            <button
-              type="button"
+            <ToggleButton
+              pressed={compareMode}
               className={`code-tool-btn ${compareMode ? 'active' : ''}`}
               onClick={() => setCompareMode(!compareMode)}
               title="网课原图对照模式"
             >
               对照
-            </button>
+            </ToggleButton>
           )}
 
-          <button
-            type="button"
+          <ToggleButton
+            pressed={wrap}
             className="code-tool-btn"
             onClick={() => setWrap(!wrap)}
             title={wrap ? '切换为横向滚动' : '切换为自动换行'}
           >
-            {wrap ? <AlignLeft size={14} /> : <WrapText size={14} />}
+            {wrap ? (
+              <AlignLeft size={14} aria-hidden="true" />
+            ) : (
+              <WrapText size={14} aria-hidden="true" />
+            )}
             <span className="tool-btn-label">{wrap ? '换行' : '滚动'}</span>
-          </button>
+          </ToggleButton>
 
           <button
             type="button"
@@ -99,21 +111,23 @@ export function CodeBlockView({
             onClick={handleCopy}
             title="复制代码"
           >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
+            {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
             <span className="tool-btn-label">{copied ? '已复制' : '复制'}</span>
           </button>
 
-          <button
-            type="button"
+          <IconButton
+            ref={fullscreenButtonRef}
+            pressed={fullscreen}
             className="code-tool-btn"
+            aria-label={fullscreen ? '退出全屏' : '全屏沉浸查看'}
+            title={fullscreen ? '退出全屏' : '全屏沉浸查看'}
             onClick={() => {
               placeholderHeight.current = cardRef.current?.getBoundingClientRect().height || 200;
               setFullscreen(!fullscreen);
             }}
-            title={fullscreen ? '退出全屏' : '全屏沉浸查看'}
           >
             {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-          </button>
+          </IconButton>
         </div>
       </div>
 
@@ -160,21 +174,23 @@ export function CodeBlockView({
       {fullscreen && (
         <div className="code-fullscreen-bar">
           <span className="font-adjust-label">字号:</span>
-          <button
-            type="button"
+          <IconButton
             className="font-adjust-btn"
+            aria-label="减小代码字号"
+            title="减小代码字号"
             onClick={() => setFontSize((s) => Math.max(11, s - 1))}
           >
-            A-
-          </button>
+            <span>A-</span>
+          </IconButton>
           <span className="font-size-indicator">{fontSize}px</span>
-          <button
-            type="button"
+          <IconButton
             className="font-adjust-btn"
+            aria-label="增大代码字号"
+            title="增大代码字号"
             onClick={() => setFontSize((s) => Math.min(20, s + 1))}
           >
-            A+
-          </button>
+            <span>A+</span>
+          </IconButton>
           <button
             type="button"
             className="fullscreen-exit-btn"

@@ -4,6 +4,7 @@ import QiqiCreateNotePreview from './QiqiCreateNotePreview';
 import QiqiAnnotationPreview from './QiqiAnnotationPreview';
 import QiqiSummaryPreview from './QiqiSummaryPreview';
 import QiqiContextPicker from './QiqiContextPicker';
+import { IconButton } from './AccessibleButtons';
 import {
   lazy,
   Suspense,
@@ -1041,15 +1042,14 @@ export default function QiqiPanel({
                           {pendingImages.map((src, index) => (
                             <div key={index} className="qiqi-pending-thumb">
                               <img src={src} alt={`待发送图片 ${index + 1}`} />
-                              <button
-                                type="button"
+                              <IconButton
                                 aria-label={`移除图片 ${index + 1}`}
                                 onClick={() =>
                                   setPendingImages((prev) => prev.filter((_, i) => i !== index))
                                 }
                               >
-                                <X size={12} aria-hidden="true" />
-                              </button>
+                                <X size={12} />
+                              </IconButton>
                             </div>
                           ))}
                         </div>

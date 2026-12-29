@@ -4,6 +4,7 @@ import { getUpdateState, subscribeUpdates } from './appUpdates';
 import './home.css';
 import type { ImportRequest, ImportResult } from './ImportDialog';
 import { Tree, makeTree } from './LibraryTree';
+import { ToggleButton } from './AccessibleButtons';
 import Brand from './Brand';
 import AuthScreen from './account/AuthScreen';
 import { useAccountSession, type LogoutOptions } from './account/useAccountSession';
@@ -1419,20 +1420,20 @@ export default function App() {
             </label>
             {manifest?.library.kind === 'notes' && assetFiles.length > 0 && (
               <div className="tree-filter-pills">
-                <button
-                  type="button"
+                <ToggleButton
+                  pressed={notesOnly}
                   className={`tree-pill ${notesOnly ? 'active' : ''}`}
                   onClick={() => setNotesOnly(true)}
                 >
                   笔记 ({noteFiles.length})
-                </button>
-                <button
-                  type="button"
+                </ToggleButton>
+                <ToggleButton
+                  pressed={!notesOnly}
                   className={`tree-pill ${!notesOnly ? 'active' : ''}`}
                   onClick={() => setNotesOnly(false)}
                 >
                   全部 ({manifest.files.length})
-                </button>
+                </ToggleButton>
               </div>
             )}
             <button
@@ -1589,32 +1590,35 @@ export default function App() {
                 >
                   <Maximize2 size={17} />
                 </button>
-                <button
+                <ToggleButton
+                  expanded={showSearch}
                   className={`icon-button ${showSearch ? 'toggled' : ''}`}
                   aria-label="搜索项目内容"
+                  title="搜索项目内容"
                   onClick={() => setShowSearch(!showSearch)}
                 >
-                  <Search size={17} />
-                </button>
+                  <Search size={17} aria-hidden="true" />
+                </ToggleButton>
                 {!isMarkdown && (
-                  <button
+                  <ToggleButton
+                    pressed={wrap}
                     className={`icon-button ${wrap ? 'toggled' : ''}`}
                     aria-label="自动换行"
-                    aria-pressed={wrap}
                     title="自动换行"
                     onClick={() => setWrap(!wrap)}
                   >
-                    <WrapText size={18} />
-                  </button>
+                    <WrapText size={18} aria-hidden="true" />
+                  </ToggleButton>
                 )}
-                <button
+                <ToggleButton
+                  expanded={showOutline}
                   className={`icon-button ${showOutline ? 'toggled' : ''}`}
                   aria-label="文件大纲"
                   title="文件大纲"
                   onClick={() => setShowOutline(!showOutline)}
                 >
-                  <Layers3 size={17} />
-                </button>
+                  <Layers3 size={17} aria-hidden="true" />
+                </ToggleButton>
                 <button
                   aria-label={
                     progress || (offlineSaved ? '已保存离线' : localMode ? '本机存储' : '保存离线')
