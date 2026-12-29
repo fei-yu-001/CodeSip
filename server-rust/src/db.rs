@@ -133,6 +133,17 @@ pub fn initialize(db: &Connection) -> Result<()> {
         tx.execute_batch(&format!("CREATE TABLE {name}_account_migration ({def}); INSERT INTO {name}_account_migration ({fields}) SELECT {fields} FROM {name}; DROP TABLE {name}; ALTER TABLE {name}_account_migration RENAME TO {name};"))?;
     }
     tx.execute_batch("CREATE INDEX IF NOT EXISTS idx_server_notes_user ON server_notes(user_id)")?;
+    let needs_fts_backfill: bool = tx.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM files_fts LIMIT 1) AND EXISTS(SELECT 1 FROM files WHERE is_text=1 LIMIT 1)",
+        [],
+        |r| r.get(0),
+    )?;
+    if needs_fts_backfill {
+        tx.execute(
+            "INSERT INTO files_fts(rowid,library_id,path,content) SELECT rowid,library_id,path,CAST(content AS TEXT) FROM files WHERE is_text=1",
+            [],
+        )?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -353,14 +364,33 @@ pub fn put_inner(
         return Err(ApiError::new(400, "同一个文件不能同时写入和删除"));
     }
     for f in files {
+        let path = files::clean_path(&f.path)?;
         let (text, media) = files::classify(&f.path, &f.bytes);
-        db.execute("INSERT INTO files VALUES(?,?,?,?,?,?,?) ON CONFLICT(library_id,path) DO UPDATE SET hash=excluded.hash,size=excluded.size,is_text=excluded.is_text,media_type=excluded.media_type,content=excluded.content",params![id,files::clean_path(&f.path)?,digest(&f.bytes),f.bytes.len() as i64,text,media,f.bytes])?;
+        let rowid: i64 = db.query_row(
+            "INSERT INTO files VALUES(?,?,?,?,?,?,?) ON CONFLICT(library_id,path) DO UPDATE SET hash=excluded.hash,size=excluded.size,is_text=excluded.is_text,media_type=excluded.media_type,content=excluded.content RETURNING rowid",
+            params![id, &path, digest(&f.bytes), f.bytes.len() as i64, text, media, f.bytes],
+            |r| r.get(0),
+        )?;
+        db.execute("DELETE FROM files_fts WHERE rowid=?", [rowid])?;
+        if text {
+            let content = String::from_utf8_lossy(&f.bytes);
+            db.execute(
+                "INSERT INTO files_fts(rowid,library_id,path,content) VALUES(?,?,?,?)",
+                params![rowid, id, &path, content.as_ref()],
+            )?;
+        }
     }
     for path in deleted {
-        db.execute(
-            "DELETE FROM files WHERE library_id=? AND path=?",
-            params![id, path],
-        )?;
+        if let Some(rowid) = db
+            .query_row(
+                "DELETE FROM files WHERE library_id=? AND path=? RETURNING rowid",
+                params![id, path],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+        {
+            db.execute("DELETE FROM files_fts WHERE rowid=?", [rowid])?;
+        }
     }
     let (count, size) = db.query_row(
         "SELECT count(*),coalesce(sum(size),0) FROM files WHERE library_id=?",
@@ -460,27 +490,71 @@ pub fn issue_token(db: &Connection, uid: &str, id: &str) -> Result<String> {
     tx.commit()?;
     Ok(token)
 }
+pub fn delete_library(db: &Connection, uid: &str, id: &str) -> Result<()> {
+    let tx = transaction(db)?;
+    library_kind(&tx, uid, id)?;
+    tx.execute(
+        "DELETE FROM files_fts WHERE rowid IN (SELECT rowid FROM files WHERE library_id=?)",
+        [id],
+    )?;
+    tx.execute("DELETE FROM libraries WHERE id=?", [id])?;
+    tx.commit()?;
+    Ok(())
+}
+fn fts_trigram_query(q: &str) -> String {
+    format!("\"{}\"", q.replace('"', "\"\""))
+}
+fn match_snippet(path: &str, text: &str, q: &str) -> Option<(usize, String)> {
+    if let Some((n, line)) = text
+        .split('\n')
+        .enumerate()
+        .find(|(_, s)| s.to_lowercase().contains(q))
+    {
+        return Some((n + 1, js_slice(line.trim(), 220)));
+    }
+    if path.to_lowercase().contains(q) || (q.contains('\n') && text.to_lowercase().contains(q)) {
+        return Some((1, path.to_owned()));
+    }
+    None
+}
 pub fn search(db: &Connection, uid: &str, id: &str, query: &str) -> Result<Value> {
     library_kind(db, uid, id)?;
     let q = query.trim().to_lowercase();
     if !(1..=200).contains(&js_len(&q)) {
         return Err(ApiError::new(400, "搜索词需要 1–200 个字符"));
     }
-    let rows:Vec<(String,Vec<u8>)>=db.prepare("SELECT path,content FROM files WHERE library_id=? AND is_text=1 AND (instr(lower(path),?)>0 OR instr(lower(CAST(content AS TEXT)),?)>0) LIMIT 60")?.query_map(params![id,q,q],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-    let results: Vec<Value> = rows
-        .into_iter()
-        .map(|(path, bytes)| {
+    let mut results = Vec::new();
+    if q.chars().count() >= 3 {
+        let mut stmt =
+            db.prepare("SELECT path,content FROM files_fts WHERE files_fts MATCH ? AND library_id=?")?;
+        let mut rows = stmt.query(params![fts_trigram_query(&q), id])?;
+        while let Some(row) = rows.next()? {
+            let path: String = row.get(0)?;
+            let text: String = row.get(1)?;
+            if let Some((n, snippet)) = match_snippet(&path, &text, &q) {
+                results.push(json!({"path":path,"line":n,"snippet":snippet}));
+                if results.len() == 60 {
+                    break;
+                }
+            }
+        }
+    } else {
+        let mut stmt = db.prepare(
+            "SELECT path,content FROM files WHERE library_id=? AND is_text=1 AND (instr(lower(path),?)>0 OR instr(lower(CAST(content AS TEXT)),?)>0)",
+        )?;
+        let mut rows = stmt.query(params![id, &q, &q])?;
+        while let Some(row) = rows.next()? {
+            let path: String = row.get(0)?;
+            let bytes: Vec<u8> = row.get(1)?;
             let text = String::from_utf8_lossy(&bytes);
-            let line = text
-                .split('\n')
-                .enumerate()
-                .find(|(_, s)| s.to_lowercase().contains(&q));
-            let (n, snippet) = line
-                .map(|(n, s)| (n + 1, js_slice(s.trim(), 220)))
-                .unwrap_or((1, path.clone()));
-            json!({"path":path,"line":n,"snippet":snippet})
-        })
-        .collect();
+            if let Some((n, snippet)) = match_snippet(&path, &text, &q) {
+                results.push(json!({"path":path,"line":n,"snippet":snippet}));
+                if results.len() == 60 {
+                    break;
+                }
+            }
+        }
+    }
     Ok(json!({"results":results}))
 }
 
@@ -549,27 +623,25 @@ mod tests {
             [],
         )
         .unwrap();
-        for (path, content) in [
-            (
-                "notes/body.md",
-                b"first line\nNeedle on second line\n".as_slice(),
-            ),
-            ("notes/needle-name.md", b"ordinary body\n".as_slice()),
-        ] {
-            db.execute(
-                "INSERT INTO files VALUES(?,?,?,?,?,?,?)",
-                params![
-                    "library",
-                    path,
-                    digest(content),
-                    content.len() as i64,
-                    true,
-                    "text/plain",
-                    content,
-                ],
-            )
-            .unwrap();
-        }
+        let tx = transaction(&db).unwrap();
+        put_inner(
+            &tx,
+            "library",
+            &[
+                ImportedFile {
+                    path: "notes/body.md".into(),
+                    bytes: b"first line\nNeedle on second line\n".to_vec(),
+                },
+                ImportedFile {
+                    path: "notes/needle-name.md".into(),
+                    bytes: b"ordinary body\n".to_vec(),
+                },
+            ],
+            &[],
+            0,
+        )
+        .unwrap();
+        tx.commit().unwrap();
 
         let results = search(&db, "owner", "library", "needle").unwrap();
         let results = results["results"].as_array().unwrap();
@@ -669,5 +741,306 @@ mod tests {
                 .exists([])
                 .unwrap()
         );
+    }
+
+    fn seed_library(db: &Connection, uid: &str, lib_id: &str) {
+        db.execute(
+            "INSERT OR IGNORE INTO users VALUES(?,?, 'unused')",
+            params![uid, format!("{uid}@example.test")],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO libraries VALUES(?,?,'Synthetic','notes',0,'now')",
+            params![lib_id, uid],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn search_fts5_handles_special_chars_cjk_short_queries_and_precedence() {
+        let pool = Pool::open(":memory:").unwrap();
+        let db = pool.get();
+        seed_library(&db, "owner", "lib1");
+        seed_library(&db, "owner", "lib2");
+
+        let tx = transaction(&db).unwrap();
+        put_inner(
+            &tx,
+            "lib1",
+            &[
+                ImportedFile {
+                    path: "notes/both-needle.md".into(),
+                    bytes: b"alpha\nBody Needle line\n".to_vec(),
+                },
+                ImportedFile {
+                    path: "notes/special.md".into(),
+                    bytes: "say \"quoted\" foo-bar key:val a OR b star* (paren) 读懂函数 ÜBER\n"
+                        .as_bytes()
+                        .to_vec(),
+                },
+                ImportedFile {
+                    path: "assets/image.png".into(),
+                    bytes: vec![137, 80, 78, 71, 0, 1, b'n', b'e', b'e', b'd', b'l', b'e'],
+                },
+            ],
+            &[],
+            0,
+        )
+        .unwrap();
+        put_inner(
+            &tx,
+            "lib2",
+            &[ImportedFile {
+                path: "notes/other.md".into(),
+                bytes: b"Needle in another library\n".to_vec(),
+            }],
+            &[],
+            0,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        // Binary files must not be indexed in files_fts
+        let fts_count: i64 = db
+            .query_row("SELECT count(*) FROM files_fts WHERE library_id='lib1'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(fts_count, 2);
+
+        // Body-before-path precedence & library isolation
+        let res = search(&db, "owner", "lib1", "needle").unwrap();
+        let items = res["results"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["path"], "notes/both-needle.md");
+        assert_eq!(items[0]["line"], 2);
+        assert_eq!(items[0]["snippet"], "Body Needle line");
+
+        // FTS5 operator characters, CJK >= 3 chars, and Unicode case-insensitivity
+        for term in [
+            "\"quoted\"",
+            "foo-bar",
+            "key:val",
+            "a OR b",
+            "star*",
+            "(paren)",
+            "读懂函数",
+            "über",
+            "ÜBER",
+        ] {
+            let res = search(&db, "owner", "lib1", term).unwrap();
+            let items = res["results"].as_array().unwrap();
+            assert_eq!(items.len(), 1, "expected match for {term}");
+            assert_eq!(items[0]["path"], "notes/special.md");
+        }
+
+        // Short 1-char and 2-char fallback (including 2-char CJK)
+        let res_cjk2 = search(&db, "owner", "lib1", "函数").unwrap();
+        assert_eq!(res_cjk2["results"].as_array().unwrap().len(), 1);
+        let res_1char = search(&db, "owner", "lib1", "*").unwrap();
+        assert_eq!(res_1char["results"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn search_fts5_stays_in_sync_on_update_delete_and_library_delete() {
+        let pool = Pool::open(":memory:").unwrap();
+        let db = pool.get();
+        seed_library(&db, "owner", "lib1");
+
+        let tx = transaction(&db).unwrap();
+        put_inner(
+            &tx,
+            "lib1",
+            &[ImportedFile {
+                path: "doc.md".into(),
+                bytes: b"initial token alpha123\n".to_vec(),
+            }],
+            &[],
+            0,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        assert_eq!(
+            search(&db, "owner", "lib1", "alpha123").unwrap()["results"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // Update file content
+        let tx = transaction(&db).unwrap();
+        put_inner(
+            &tx,
+            "lib1",
+            &[ImportedFile {
+                path: "doc.md".into(),
+                bytes: b"updated token beta456\n".to_vec(),
+            }],
+            &[],
+            1,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        assert_eq!(
+            search(&db, "owner", "lib1", "alpha123").unwrap()["results"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(
+            search(&db, "owner", "lib1", "beta456").unwrap()["results"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // Delete file via remove_file
+        remove_file(
+            &db,
+            "owner",
+            "lib1",
+            &json!({"path": "doc.md", "baseRevision": 2}),
+        )
+        .unwrap();
+        assert_eq!(
+            search(&db, "owner", "lib1", "beta456").unwrap()["results"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        let fts_count: i64 = db
+            .query_row("SELECT count(*) FROM files_fts WHERE library_id='lib1'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(fts_count, 0);
+
+        // Re-add then delete entire library
+        let tx = transaction(&db).unwrap();
+        put_inner(
+            &tx,
+            "lib1",
+            &[ImportedFile {
+                path: "keep.md".into(),
+                bytes: b"gamma789 content\n".to_vec(),
+            }],
+            &[],
+            3,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        delete_library(&db, "owner", "lib1").unwrap();
+        let remaining: i64 = db
+            .query_row("SELECT count(*) FROM files_fts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(remaining, 0);
+    }
+
+    #[test]
+    fn initialize_backfills_legacy_database_idempotently() {
+        let legacy_schema = include_str!("schema.sql")
+            .replace(
+                "      CREATE INDEX IF NOT EXISTS files_library_text_path ON files(library_id,is_text,path);\n",
+                "",
+            )
+            .replace(
+                "      CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(library_id UNINDEXED,path,content,tokenize='trigram case_sensitive 0');\n",
+                "",
+            );
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(&legacy_schema).unwrap();
+        seed_library(&db, "owner", "legacy");
+        db.execute(
+            "INSERT INTO files VALUES('legacy','guide.md','h1',15,1,'text/plain',?)",
+            [b"legacy haystack".as_slice()],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO files VALUES('legacy','pic.png','h2',8,0,'image/png',?)",
+            [b"\x89PNG\0\0\0\0".as_slice()],
+        )
+        .unwrap();
+
+        assert!(
+            !db.prepare("SELECT 1 FROM sqlite_master WHERE name='files_fts'")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        );
+
+        initialize(&db).unwrap();
+        initialize(&db).unwrap();
+
+        let fts_count: i64 = db
+            .query_row("SELECT count(*) FROM files_fts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(fts_count, 1);
+
+        let res = search(&db, "owner", "legacy", "haystack").unwrap();
+        let items = res["results"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["path"], "guide.md");
+    }
+
+    #[test]
+    fn search_uses_fts5_query_plan_and_does_not_bypass_index() {
+        let pool = Pool::open(":memory:").unwrap();
+        let db = pool.get();
+        seed_library(&db, "owner", "lib1");
+        let tx = transaction(&db).unwrap();
+        put_inner(
+            &tx,
+            "lib1",
+            &[ImportedFile {
+                path: "indexed.md".into(),
+                bytes: b"findable_trigram_token\n".to_vec(),
+            }],
+            &[],
+            0,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        // Confirm EXPLAIN QUERY PLAN uses files_fts for >= 3-char queries
+        let fts_plan: Vec<String> = db
+            .prepare(
+                "EXPLAIN QUERY PLAN SELECT path,content FROM files_fts WHERE files_fts MATCH ? AND library_id=?",
+            )
+            .unwrap()
+            .query_map(params![fts_trigram_query("trigram"), "lib1"], |r| r.get(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert!(
+            fts_plan.iter().any(|d| d.contains("files_fts")),
+            "expected files_fts in query plan, got {fts_plan:?}"
+        );
+
+        // Confirm EXPLAIN QUERY PLAN uses files_library_text_path for short queries
+        let short_plan: Vec<String> = db
+            .prepare(
+                "EXPLAIN QUERY PLAN SELECT path,content FROM files WHERE library_id=? AND is_text=1 AND (instr(lower(path),?)>0 OR instr(lower(CAST(content AS TEXT)),?)>0)",
+            )
+            .unwrap()
+            .query_map(params!["lib1", "tr", "tr"], |r| r.get(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert!(
+            short_plan
+                .iter()
+                .any(|d| d.contains("files_library_text_path")),
+            "expected files_library_text_path in query plan, got {short_plan:?}"
+        );
+
+        // Regression check: deleting directly from files_fts makes >= 3-char search miss the row,
+        // proving search queries files_fts instead of scanning files.
+        db.execute("DELETE FROM files_fts", []).unwrap();
+        let res = search(&db, "owner", "lib1", "trigram").unwrap();
+        assert_eq!(res["results"].as_array().unwrap().len(), 0);
     }
 }

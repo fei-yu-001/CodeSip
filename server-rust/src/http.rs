@@ -677,8 +677,7 @@ fn dispatch(
                 json!({"ok":true})
             }
             ("DELETE", "") => {
-                db::library_kind(db, uid, id)?;
-                db.execute("DELETE FROM libraries WHERE id=?", [id])?;
+                db::delete_library(db, uid, id)?;
                 json!({"ok":true})
             }
             _ => return Err(ApiError::new(404, "接口不存在")),
