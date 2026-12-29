@@ -101,12 +101,29 @@ fn preflight(state: &State, request: &HeaderMap) -> bool {
             matches!(value.trim().to_ascii_lowercase().as_str(), "" | "content-type" | "authorization")
         })
 }
-fn check_origin(state: &State, method: &str, headers: &HeaderMap) -> Result<()> {
+const AUTH_MAX_BODY: usize = 16 * 1024;
+const AUTH_BODY_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn check_origin(
+    state: &State,
+    method: &str,
+    headers: &HeaderMap,
+    bearer_authenticated: bool,
+) -> Result<()> {
     if is_write(method)
-        && !header(headers, "authorization").starts_with("Bearer ")
+        && !bearer_authenticated
         && !state.origins.iter().any(|s| s == header(headers, "origin"))
     {
         return Err(ApiError::new(403, "请求来源无效，请从 CodeSip 页面操作"));
+    }
+    Ok(())
+}
+fn check_library_scope(identity: &db::Identity, method: &str, path: &str, uri: &str) -> Result<()> {
+    if let Some(id) = &identity.library_id
+        && !(method == "GET" && path == format!("/api/libraries/{id}/manifest")
+            || method == "POST" && uri == format!("/api/libraries/{id}/sync"))
+    {
+        return Err(ApiError::new(403, "此令牌仅能同步绑定的笔记库"));
     }
     Ok(())
 }
@@ -206,8 +223,8 @@ pub async fn handler(
 async fn handle(state: Arc<State>, peer: SocketAddr, req: Request) -> Result<Response> {
     let path = req.uri().path().to_owned();
     let method = req.method().as_str().to_owned();
-    check_origin(&state, &method, req.headers())?;
     if !path.starts_with("/api/") {
+        check_origin(&state, &method, req.headers(), false)?;
         let serve = tower_http::services::ServeDir::new(&state.static_dir)
             .append_index_html_on_directories(true)
             .fallback(tower_http::services::ServeFile::new(
@@ -247,6 +264,7 @@ async fn handle(state: Arc<State>, peer: SocketAddr, req: Request) -> Result<Res
     // Older installed shells can still ask for the retired capability. Keep a
     // disabled response, but never initialize OAuth state or read request bodies.
     if path.starts_with("/api/auth/wechat/") {
+        check_origin(&state, &method, req.headers(), false)?;
         if path == "/api/auth/wechat/status" && (method == "GET" || method == "HEAD") {
             let mut output = Output::json(json!({"enabled":false}))?;
             if method == "HEAD" {
@@ -256,6 +274,82 @@ async fn handle(state: Arc<State>, peer: SocketAddr, req: Request) -> Result<Res
         }
         return Err(ApiError::new(404, "请使用账号密码登录"));
     }
+    if path == "/api/status" {
+        check_origin(&state, &method, req.headers(), false)?;
+        if method == "GET" || method == "HEAD" {
+            let status_state = state.clone();
+            let needs_setup = tokio::task::spawn_blocking(move || {
+                let connection = status_state.pool.get();
+                db::needs_setup(&connection)
+            })
+            .await
+            .map_err(ApiError::internal)??;
+            let mut output = Output::json(json!({"needsSetup": needs_setup}))?;
+            if method == "HEAD" {
+                output.body.clear();
+            }
+            return Ok(output.response());
+        }
+        return Err(ApiError::new(404, "接口不存在"));
+    }
+    let uri = req.uri().to_string();
+    let headers = req.headers().clone();
+    if auth_route(&path) {
+        check_origin(&state, &method, &headers, false)?;
+        if method != "POST" {
+            return Err(ApiError::new(404, "接口不存在"));
+        }
+        let bytes = tokio::time::timeout(
+            AUTH_BODY_TIMEOUT,
+            to_bytes(req.into_body(), AUTH_MAX_BODY),
+        )
+        .await
+        .map_err(|_| ApiError::new(408, "请求超时，请重试"))?
+        .map_err(|_| ApiError::new(413, "请求内容过大"))?;
+        let permit =
+            tokio::time::timeout(Duration::from_secs(10), state.jobs.clone().acquire_owned())
+                .await
+                .map_err(|_| ApiError::new(503, "服务繁忙，请稍后重试"))?
+                .map_err(ApiError::internal)?;
+        return tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let connection = state.pool.get();
+            let output = dispatch(
+                &connection,
+                &state,
+                &method,
+                &uri,
+                &headers,
+                &bytes,
+                None,
+                None,
+            )?;
+            Ok(output.response())
+        })
+        .await
+        .map_err(ApiError::internal)?;
+    }
+    // Protected /api/* routes: authenticate and check scope before acquiring
+    // concurrency permits or buffering request bodies.
+    let bearer = header(&headers, "authorization")
+        .strip_prefix("Bearer ")
+        .map(str::to_owned);
+    let bearer_present = bearer.is_some();
+    let token = bearer
+        .or_else(|| session_cookie(&headers).map(str::to_owned))
+        .unwrap_or_default();
+    if token.is_empty() {
+        return Err(ApiError::new(401, "请登录 CodeSip"));
+    }
+    let auth_state = state.clone();
+    let identity = tokio::task::spawn_blocking(move || {
+        let connection = auth_state.pool.get();
+        db::authenticate(&connection, &token)
+    })
+    .await
+    .map_err(ApiError::internal)??;
+    check_origin(&state, &method, &headers, bearer_present)?;
+    check_library_scope(&identity, &method, &path, &uri)?;
     let upload = method == "POST"
         && (path == "/api/import" || path == "/api/import/tree" || path == "/api/v1/assets/upload");
     let upload_permit = if upload {
@@ -272,13 +366,11 @@ async fn handle(state: Arc<State>, peer: SocketAddr, req: Request) -> Result<Res
         None
     };
     // Admission before reading bodies bounds request buffers and CPU work. Waiting
-    // happens asynchronously; health and static files don't share these permits.
+    // happens asynchronously; health, status, and static files don't share these permits.
     let permit = tokio::time::timeout(Duration::from_secs(10), state.jobs.clone().acquire_owned())
         .await
         .map_err(|_| ApiError::new(503, "服务繁忙，请稍后重试"))?
         .map_err(ApiError::internal)?;
-    let uri = req.uri().to_string();
-    let headers = req.headers().clone();
     let max = if upload {
         files::MAX_ARCHIVE + 65536
     } else if method == "PUT" && path.ends_with("/document-copy") {
@@ -339,6 +431,7 @@ async fn handle(state: Arc<State>, peer: SocketAddr, req: Request) -> Result<Res
                 &headers,
                 &bytes,
                 attachment,
+                Some(identity),
             )?
         };
         if method == "GET" && output.reading {
@@ -431,6 +524,7 @@ impl Output {
         response
     }
 }
+#[allow(clippy::too_many_arguments)]
 fn dispatch(
     db: &Connection,
     state: &State,
@@ -439,33 +533,13 @@ fn dispatch(
     headers: &HeaderMap,
     bytes: &[u8],
     attachment: Option<(String, axum::body::Bytes)>,
+    identity: Option<db::Identity>,
 ) -> Result<Output> {
     let (path, query) = uri.split_once('?').unwrap_or((uri, ""));
     let query: HashMap<String, String> = url::form_urlencoded::parse(query.as_bytes())
         .into_owned()
         .collect();
     let q = |name: &str| query.get(name).map(String::as_str).unwrap_or("");
-    let bearer = header(headers, "authorization").strip_prefix("Bearer ");
-    let identity = if [
-        "/api/status",
-        "/api/auth/setup",
-        "/api/auth/login",
-        "/api/v1/auth/login",
-    ]
-    .contains(&path)
-    {
-        None
-    } else {
-        let identity =
-            db::authenticate(db, bearer.or_else(|| session_cookie(headers)).unwrap_or(""))?;
-        if let Some(id) = &identity.library_id
-            && !(method == "GET" && path == format!("/api/libraries/{id}/manifest")
-                || method == "POST" && uri == format!("/api/libraries/{id}/sync"))
-        {
-            return Err(ApiError::new(403, "此令牌仅能同步绑定的笔记库"));
-        }
-        Some(identity)
-    };
     let input: Value = if attachment.is_some() || bytes.is_empty() {
         Value::Null
     } else {
@@ -481,9 +555,6 @@ fn dispatch(
         serde_json::from_slice(bytes)?
     };
     let verb = if method == "HEAD" { "GET" } else { method };
-    if verb == "GET" && path == "/api/status" {
-        return Output::json(json!({"needsSetup":db::needs_setup(db)?}));
-    }
     if method == "POST" && auth_route(path) {
         let user = if path == "/api/auth/setup" {
             if !db::needs_setup(db)? {
@@ -797,5 +868,72 @@ mod cors_tests {
         let workbench_policy = page_csp("dist/workbench");
         assert!(workbench_policy.contains("script-src 'self' 'wasm-unsafe-eval';"));
         assert!(!workbench_policy.contains("'unsafe-eval';"));
+    }
+
+    #[test]
+    fn check_origin_requires_verified_bearer_or_approved_origin_on_writes() {
+        let state = state();
+        let unverified_bearer = headers(&[("authorization", "Bearer fake-token")]);
+        assert_eq!(
+            check_origin(&state, "POST", &unverified_bearer, false)
+                .unwrap_err()
+                .0,
+            403
+        );
+        assert!(check_origin(&state, "POST", &unverified_bearer, true).is_ok());
+
+        let cookie_without_origin = headers(&[("cookie", "codesip_session=token")]);
+        assert_eq!(
+            check_origin(&state, "POST", &cookie_without_origin, false)
+                .unwrap_err()
+                .0,
+            403
+        );
+
+        let cookie_with_approved_origin = headers(&[
+            ("cookie", "codesip_session=token"),
+            ("origin", "https://codesip-local.invalid"),
+        ]);
+        assert!(check_origin(&state, "POST", &cookie_with_approved_origin, false).is_ok());
+        assert!(check_origin(&state, "GET", &cookie_without_origin, false).is_ok());
+    }
+
+    #[test]
+    fn library_scope_only_allows_bound_manifest_and_sync() {
+        let scoped = db::Identity {
+            user: json!({"id": "u1", "username": "reader"}),
+            library_id: Some("lib-1".into()),
+        };
+        assert!(
+            check_library_scope(&scoped, "GET", "/api/libraries/lib-1/manifest", "/api/libraries/lib-1/manifest")
+                .is_ok()
+        );
+        assert!(
+            check_library_scope(&scoped, "POST", "/api/libraries/lib-1/sync", "/api/libraries/lib-1/sync")
+                .is_ok()
+        );
+        assert_eq!(
+            check_library_scope(&scoped, "POST", "/api/import", "/api/import")
+                .unwrap_err()
+                .0,
+            403
+        );
+        assert_eq!(
+            check_library_scope(&scoped, "POST", "/api/libraries", "/api/libraries")
+                .unwrap_err()
+                .0,
+            403
+        );
+        assert_eq!(
+            check_library_scope(
+                &scoped,
+                "POST",
+                "/api/libraries/lib-1/sync",
+                "/api/libraries/lib-1/sync?extra=1"
+            )
+            .unwrap_err()
+            .0,
+            403
+        );
     }
 }
