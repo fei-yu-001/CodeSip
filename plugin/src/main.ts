@@ -1,4 +1,4 @@
-import { Notice, Plugin, PluginSettingTab, Setting, requestUrl, TFile, App } from 'obsidian';
+import { Notice, Plugin, PluginSettingTab, Setting, requestUrl, TFile, App, type TAbstractFile } from 'obsidian';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { networkInterfaces } from 'os';
 import { zipSync } from 'fflate';
@@ -43,6 +43,11 @@ interface RemoteManifest {
   library: { id: string; revision: number };
   files: { path: string; hash: string; size: number }[];
 }
+interface HashCacheEntry {
+  mtime: number;
+  size: number;
+  hash: string;
+}
 export default class CodeSipSync extends Plugin {
   settings: Settings = defaults;
   status!: HTMLElement;
@@ -54,8 +59,14 @@ export default class CodeSipSync extends Plugin {
   lan: LanServer | undefined;
   lanError = '';
   lastError = '';
+  private hashCache = new Map<string, HashCacheEntry>();
+  private hashCacheVersion = 0;
+  private persistedCacheVersion = 0;
   async onload() {
-    this.settings = { ...defaults, ...(await this.loadData()) };
+    const raw = (await this.loadData()) as (Partial<Settings> & { hashCache?: unknown }) | null | undefined;
+    const { hashCache, ...savedSettings } = raw && typeof raw === 'object' ? raw : {};
+    this.settings = { ...defaults, ...savedSettings };
+    this.loadHashCache(hashCache);
     this.status = this.addStatusBarItem();
     this.updateStatus('待连接');
     this.addSettingTab(new CodeSipSettings(this.app, this));
@@ -75,10 +86,32 @@ export default class CodeSipSync extends Plugin {
       if (this.timer) window.clearTimeout(this.timer);
       this.timer = window.setTimeout(() => void this.sync(false), 2500);
     };
-    this.registerEvent(this.app.vault.on('create', schedule));
-    this.registerEvent(this.app.vault.on('modify', schedule));
-    this.registerEvent(this.app.vault.on('delete', schedule));
-    this.registerEvent(this.app.vault.on('rename', schedule));
+    this.registerEvent(
+      this.app.vault.on('create', (file: TAbstractFile) => {
+        this.invalidateHashCache(file?.path);
+        schedule();
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on('modify', (file: TAbstractFile) => {
+        this.invalidateHashCache(file?.path);
+        schedule();
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on('delete', (file: TAbstractFile) => {
+        this.invalidateHashCache(file?.path, !(file instanceof TFile));
+        schedule();
+      }),
+    );
+    this.registerEvent(
+      this.app.vault.on('rename', (file: TAbstractFile, oldPath: string) => {
+        const includeChildren = !(file instanceof TFile);
+        this.invalidateHashCache(oldPath, includeChildren);
+        this.invalidateHashCache(file?.path, includeChildren);
+        schedule();
+      }),
+    );
     this.registerInterval(
       window.setInterval(() => {
         if (this.settings.automatic) void this.sync(false);
@@ -100,8 +133,84 @@ export default class CodeSipSync extends Plugin {
     this.status?.setText(`CodeSip · ${text}`);
     if (this.status) this.status.title = detail;
   }
+  private loadHashCache(raw: unknown): void {
+    this.hashCache.clear();
+    this.hashCacheVersion = 0;
+    this.persistedCacheVersion = 0;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+    for (const [path, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (this.hashCache.size >= MAX_LOCAL_FILES) break;
+      if (!path || !value || typeof value !== 'object') continue;
+      const entry = value as Record<string, unknown>;
+      if (
+        typeof entry.mtime === 'number' &&
+        Number.isFinite(entry.mtime) &&
+        typeof entry.size === 'number' &&
+        Number.isInteger(entry.size) &&
+        entry.size >= 0 &&
+        typeof entry.hash === 'string' &&
+        /^[a-f0-9]{64}$/.test(entry.hash)
+      ) {
+        this.hashCache.set(path, {
+          mtime: entry.mtime,
+          size: entry.size,
+          hash: entry.hash,
+        });
+      }
+    }
+  }
+  private getCachedHash(file: TFile): HashCacheEntry | undefined {
+    const entry = this.hashCache.get(file.path);
+    if (!entry) return undefined;
+    if (entry.mtime !== file.stat.mtime || entry.size !== file.stat.size) return undefined;
+    return entry;
+  }
+  private setCachedHash(path: string, entry: HashCacheEntry): void {
+    const current = this.hashCache.get(path);
+    if (
+      current &&
+      current.mtime === entry.mtime &&
+      current.size === entry.size &&
+      current.hash === entry.hash
+    ) {
+      return;
+    }
+    this.hashCache.set(path, entry);
+    this.hashCacheVersion++;
+  }
+  private invalidateHashCache(path: string | undefined, includeChildren = false): void {
+    if (!path) return;
+    let changed = this.hashCache.delete(path);
+    if (includeChildren) {
+      const prefix = path + '/';
+      for (const key of this.hashCache.keys()) {
+        if (key.startsWith(prefix)) {
+          this.hashCache.delete(key);
+          changed = true;
+        }
+      }
+    }
+    if (changed) this.hashCacheVersion++;
+  }
+  private pruneHashCache(wanted: Map<string, TFile>): void {
+    let changed = false;
+    for (const key of this.hashCache.keys()) {
+      if (!wanted.has(key)) {
+        this.hashCache.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) this.hashCacheVersion++;
+  }
+  private isHashCacheDirty(): boolean {
+    return this.hashCacheVersion !== this.persistedCacheVersion;
+  }
   async persist() {
-    await this.saveData(this.settings);
+    const version = this.hashCacheVersion;
+    const hashCache: Record<string, HashCacheEntry> = Object.create(null);
+    for (const [path, entry] of this.hashCache) hashCache[path] = entry;
+    await this.saveData({ ...this.settings, hashCache });
+    if (version > this.persistedCacheVersion) this.persistedCacheVersion = version;
   }
   async request<T>(path: string, body?: unknown): Promise<T> {
     const response = await requestUrl({
@@ -262,6 +371,12 @@ export default class CodeSipSync extends Plugin {
       server = new LanServer(
         { pairingId, token: this.settings.lanToken, name, libraryId: pairingId },
         {
+          fileCount: () => {
+            this.ensureFolder(folder);
+            const { wanted } = this.collectWanted(folder);
+            if (wanted.size > MAX_LOCAL_FILES) throw new Error('笔记数量超限');
+            return wanted.size;
+          },
           manifest: async () => {
             this.ensureFolder(folder);
             const { wanted } = this.collectWanted(folder);
@@ -270,16 +385,35 @@ export default class CodeSipSync extends Plugin {
             let total = 0;
             for (const file of wanted.values()) {
               if (file.stat.size > MAX_LOCAL_FILE) throw new Error('文件过大');
+              const cached = this.getCachedHash(file);
+              if (cached) {
+                total += cached.size;
+                if (cached.size > MAX_LOCAL_FILE || total > MAX_LOCAL_LIBRARY)
+                  throw new Error('笔记库超过同步大小限制');
+                files.push({
+                  path: file.path,
+                  hash: cached.hash,
+                  size: cached.size,
+                });
+                continue;
+              }
+              const before = file.stat.mtime;
               const bytes = new Uint8Array(await this.app.vault.readBinary(file));
               total += bytes.length;
               if (bytes.length > MAX_LOCAL_FILE || total > MAX_LOCAL_LIBRARY)
                 throw new Error('笔记库超过同步大小限制');
+              const hash = createHash('sha256').update(bytes).digest('hex');
+              if (file.stat.mtime === before) {
+                this.setCachedHash(file.path, { mtime: before, size: bytes.length, hash });
+              }
               files.push({
                 path: file.path,
-                hash: createHash('sha256').update(bytes).digest('hex'),
+                hash,
                 size: bytes.length,
               });
             }
+            this.pruneHashCache(wanted);
+            if (this.isHashCacheDirty()) await this.persist();
             return files;
           },
           allowsNote: (path) => {
@@ -423,6 +557,7 @@ export default class CodeSipSync extends Plugin {
           throw conflict;
         return input.content;
       });
+      this.invalidateHashCache(input.path);
       return { mode: 'fast-forward', path: input.path };
     } catch (error) {
       if (error === alreadyMerged) return { mode: 'fast-forward', path: input.path };
@@ -487,15 +622,24 @@ export default class CodeSipSync extends Plugin {
         const stat = this.app.vault.getAbstractFileByPath(file.path);
         if (!(stat instanceof TFile)) throw new Error('文件正在变动，将在下一次同步重试');
         if (file.stat.size > 8 * 1024 * 1024) throw new Error(`${file.path} 超过单文件 8 MB 限制`);
+        const cached = this.getCachedHash(file);
+        if (cached && remote.get(file.path) === cached.hash) {
+          bytes += cached.size;
+          if (bytes > 256 * 1024 * 1024) throw new Error('笔记与附件合计超过 256 MB，请缩小同步范围');
+          continue;
+        }
         const before = file.stat.mtime;
         const content = Buffer.from(await this.app.vault.readBinary(file));
         if (file.stat.mtime !== before) throw new Error('笔记正在写入，将在下一次同步重试');
+        if (content.length > 8 * 1024 * 1024) throw new Error(`${file.path} 超过单文件 8 MB 限制`);
         bytes += content.length;
         if (bytes > 256 * 1024 * 1024) throw new Error('笔记与附件合计超过 256 MB，请缩小同步范围');
         const hash = createHash('sha256').update(content).digest('hex');
+        this.setCachedHash(file.path, { mtime: before, size: content.length, hash });
         if (remote.get(file.path) !== hash)
           changed.push({ path: file.path, content: content.toString('base64') });
       }
+      this.pruneHashCache(wanted);
       const deleted = manifest.files
         .filter((file) => !wanted.has(file.path))
         .map((file) => file.path);
@@ -526,10 +670,14 @@ export default class CodeSipSync extends Plugin {
           upserts: [],
           deleted,
         });
+      const bindingChanged =
+        this.settings.boundVault !== vault ||
+        this.settings.boundFolder !== folder ||
+        this.settings.bindingId !== bindingId;
       this.settings.boundVault = vault;
       this.settings.boundFolder = folder;
       this.settings.bindingId = bindingId;
-      await this.persist();
+      if (bindingChanged || this.isHashCacheDirty()) await this.persist();
       const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       this.lastError = '';
       this.updateStatus(`${time} 已同步`);
