@@ -44,57 +44,94 @@
     }
   }
 
-  var files = window.CodeSipNativeFiles;
-  var storage = window.CodeSipNativeStorage;
-  var qiqi = window.CodeSipNativeQiqi;
-  var lan = window.CodeSipNativeLan;
-  var ui = window.CodeSipNativeUi;
+  var PREFIX = '__codesip_bridge_v1__';
+  var READER_PATH = '/local-reader.html';
+  var messagePort = window.CodeSipNativeMessage;
 
-  if (files) {
-    window.CodeSipFiles = {
-      version: function () { try { return files.version(); } catch (e) { return 0; } },
-      events: function () { try { return files.events(); } catch (e) { return false; } },
-      snapshot: function () { try { return files.snapshot(); } catch (e) { return '{}'; } },
-      read: function (id, offset) { try { return files.read(id, offset); } catch (e) { return ''; } },
-      pendingImport: function () { try { return files.pendingImport(); } catch (e) { return ''; } },
-      acknowledgeImport: function (id) {
-        try { return files.acknowledgeImport(id); } catch (e) { return false; }
-      },
-      openLibrary: function (id) { try { return files.openLibrary(id); } catch (e) { return false; } },
-      share: function (id) { try { return files.share(id); } catch (e) { return false; } },
-      shareText: function (request) {
-        try { return files.shareText(request); } catch (e) { return false; }
-      },
-      shareStatus: function () { try { return files.shareStatus(); } catch (e) { return ''; } },
-      saveText: function (name, data) {
-        try { return files.saveText(name, data); } catch (e) { return false; }
-      },
-      close: function () { try { return files.close(); } catch (e) { return false; } }
-    };
+  function rpc(op, args) {
+    try {
+      if (typeof window.prompt !== 'function') return null;
+      var raw = window.prompt(PREFIX + JSON.stringify({ op: op, args: args || [] }));
+      if (typeof raw !== 'string') return null;
+      var response = JSON.parse(raw);
+      if (!response || response.ok !== true) return null;
+      return response.value;
+    } catch (e) {
+      return null;
+    }
   }
 
-  if (storage) {
-    window.CodeSipStorage = {
-      version: function () { try { return storage.version(); } catch (e) { return 0; } },
-      read: function (name) { try { return storage.read(name); } catch (e) { return ''; } },
-      write: function (name, value) {
-        try { return storage.write(name, value); } catch (e) { return false; }
-      },
-      remove: function (name) { try { return storage.remove(name); } catch (e) { return false; } },
-      list: function () { try { return storage.list(); } catch (e) { return '[]'; } },
-      listBlobs: function (scope) {
-        try { return storage.listBlobs(scope); } catch (e) { return '[]'; }
-      },
-      writeBlob: function (name, offset, total, encoded) {
-        try { return storage.writeBlob(name, offset, total, encoded); } catch (e) { return false; }
-      },
-      readBlob: function (name, offset, total) {
-        try { return storage.readBlob(name, offset, total); } catch (e) { return ''; }
+  function post(op, args) {
+    try {
+      if (messagePort && typeof messagePort.postMessage === 'function') {
+        messagePort.postMessage(JSON.stringify({ op: op, args: args || [] }));
+        return;
       }
-    };
+      rpc(op, args);
+    } catch (e) {
+      /* Page may be closing or bridge unavailable. */
+    }
   }
 
-  function eventChannel(nativeBridge, globalName, method) {
+  var files = {
+    version: function () {
+      var value = rpc('files.version', []);
+      return typeof value === 'number' ? value : 0;
+    },
+    events: function () { return rpc('files.events', []) === true; },
+    snapshot: function () {
+      var value = rpc('files.snapshot', []);
+      return typeof value === 'string' ? value : '{}';
+    },
+    read: function (id, offset) {
+      var value = rpc('files.read', [id, offset]);
+      return typeof value === 'string' ? value : '';
+    },
+    pendingImport: function () {
+      var value = rpc('files.pendingImport', []);
+      return typeof value === 'string' ? value : '';
+    },
+    acknowledgeImport: function (id) { return rpc('files.acknowledgeImport', [id]) === true; },
+    openLibrary: function (id) { return rpc('files.openLibrary', [id]) === true; },
+    share: function (id) { return rpc('files.share', [id]) === true; },
+    shareText: function (request) { return rpc('files.shareText', [request]) === true; },
+    shareStatus: function () {
+      var value = rpc('files.shareStatus', []);
+      return typeof value === 'string' ? value : '';
+    },
+    saveText: function (name, data) { return rpc('files.saveText', [name, data]) === true; },
+    close: function () { return rpc('files.close', []) === true; }
+  };
+
+  var storage = {
+    version: function () {
+      var value = rpc('storage.version', []);
+      return typeof value === 'number' ? value : 0;
+    },
+    read: function (name) {
+      var value = rpc('storage.read', [name]);
+      return typeof value === 'string' ? value : '';
+    },
+    write: function (name, value) { return rpc('storage.write', [name, value]) === true; },
+    remove: function (name) { return rpc('storage.remove', [name]) === true; },
+    list: function () {
+      var value = rpc('storage.list', []);
+      return typeof value === 'string' ? value : '[]';
+    },
+    listBlobs: function (scope) {
+      var value = rpc('storage.listBlobs', [scope]);
+      return typeof value === 'string' ? value : '[]';
+    },
+    writeBlob: function (name, offset, total, encoded) {
+      return rpc('storage.writeBlob', [name, offset, total, encoded]) === true;
+    },
+    readBlob: function (name, offset, total) {
+      var value = rpc('storage.readBlob', [name, offset, total]);
+      return typeof value === 'string' ? value : '';
+    }
+  };
+
+  function eventChannel(prefix, globalName, startOp) {
     var receivers = new Map();
     window[globalName] = function (raw) {
       try {
@@ -108,14 +145,18 @@
       }
     };
     return {
-      version: function () { try { return nativeBridge.version(); } catch (e) { return 0; } },
+      version: function () {
+        var value = rpc(prefix + '.version', []);
+        return typeof value === 'number' ? value : 0;
+      },
       start: function (raw, receive) {
         try {
           var parsed = JSON.parse(raw);
           if (!parsed || typeof parsed.id !== 'string' || typeof receive !== 'function')
             return 'invalid';
           receivers.set(parsed.id, receive);
-          var result = nativeBridge[method](raw);
+          var result = rpc(startOp, [raw]);
+          if (typeof result !== 'string') result = 'unavailable';
           if (result !== 'ok') receivers.delete(parsed.id);
           return result;
         } catch (e) {
@@ -124,33 +165,36 @@
       },
       cancel: function (id) {
         receivers.delete(id);
-        try { nativeBridge.cancel(id); } catch (e) { /* Page may be closing. */ }
+        post(prefix + '.cancel', [id]);
       },
       clear: function () { receivers.clear(); }
     };
   }
 
-  if (qiqi) {
-    var qiqiChannel = eventChannel(qiqi, '__codesipQiqiEvent', 'start');
+  var readerSurface = location.pathname === READER_PATH;
+  window.CodeSipFiles = files;
+
+  if (!readerSurface) {
+    window.CodeSipStorage = storage;
+
+    var qiqiChannel = eventChannel('qiqi', '__codesipQiqiEvent', 'qiqi.start');
     window.CodeSipQiqi = {
       version: qiqiChannel.version,
       start: qiqiChannel.start,
       cancel: qiqiChannel.cancel
     };
-  }
 
-  if (lan) {
-    var lanChannel = eventChannel(lan, '__codesipLanEvent', 'request');
+    var lanChannel = eventChannel('lan', '__codesipLanEvent', 'lan.request');
     window.CodeSipLan = {
       version: lanChannel.version,
-      pair: function (raw) { try { return lan.pair(raw); } catch (e) { return false; } },
+      pair: function (raw) { return rpc('lan.pair', [raw]) === true; },
       unpair: function () {
         lanChannel.clear();
-        try { lan.unpair(); } catch (e) { /* Page may be closing. */ }
+        post('lan.unpair', []);
       },
       cancelAll: function () {
         lanChannel.clear();
-        try { lan.cancelAll(); } catch (e) { /* Page may be closing. */ }
+        post('lan.cancelAll', []);
       },
       request: lanChannel.start
     };
@@ -158,7 +202,7 @@
 
   // The packaged WebView has no download manager UI. Page-generated blobs
   // (assistant configuration exports, Markdown backups) are handed to the system save picker.
-  if (files && typeof document !== 'undefined' && document.addEventListener) {
+  if (typeof document !== 'undefined' && document.addEventListener) {
     var encodeBytes = function (bytes) {
       var binary = '';
       for (var index = 0; index < bytes.length; index += 8192)
@@ -199,13 +243,9 @@
     }
   }
 
-  if (ui && typeof document !== 'undefined' && document.documentElement) {
+  if (!readerSurface && typeof document !== 'undefined' && document.documentElement) {
     var syncTheme = function () {
-      try {
-        ui.setTheme(document.documentElement.getAttribute('data-theme') || 'paper-light');
-      } catch (e) {
-        /* Page may be closing. */
-      }
+      post('ui.setTheme', [document.documentElement.getAttribute('data-theme') || 'paper-light']);
     };
     syncTheme();
     if (typeof MutationObserver !== 'undefined') {

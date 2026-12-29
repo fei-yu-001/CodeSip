@@ -1,7 +1,6 @@
 package io.github.feiyu001.codesip;
 
 import android.util.Base64;
-import android.webkit.JavascriptInterface;
 
 import org.json.JSONObject;
 
@@ -62,12 +61,10 @@ final class QiqiBridge {
     };
   }
 
-  @JavascriptInterface
   public int version() {
     return page.trustedApp() ? 1 : 0;
   }
 
-  @JavascriptInterface
   public String start(String raw) {
     if (!page.trustedApp()) return "unavailable";
     if (raw == null || raw.length() > 1100000) return "invalid";
@@ -121,7 +118,6 @@ final class QiqiBridge {
     return "ok";
   }
 
-  @JavascriptInterface
   public void cancel(String id) {
     if (!page.trustedApp() || id == null) return;
     Pending pending;

@@ -1,7 +1,6 @@
 package io.github.feiyu001.codesip;
 
 import android.util.Base64;
-import android.webkit.JavascriptInterface;
 
 import org.json.JSONObject;
 
@@ -82,12 +81,10 @@ final class LanBridge {
     return a == 10 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31);
   }
 
-  @JavascriptInterface
   public int version() {
     return page.trustedApp() ? 1 : 0;
   }
 
-  @JavascriptInterface
   public boolean pair(String raw) {
     if (!page.trustedApp() || raw == null || raw.length() > 4096) return false;
     try {
@@ -114,7 +111,6 @@ final class LanBridge {
     }
   }
 
-  @JavascriptInterface
   public void unpair() {
     if (!page.trustedApp()) return;
     cancelAll();
@@ -123,7 +119,6 @@ final class LanBridge {
     token = "";
   }
 
-  @JavascriptInterface
   public String request(String raw) {
     if (!page.trustedApp()) return "unavailable";
     if (host.isEmpty() || port == 0 || token.isEmpty()) return "unpaired";
@@ -170,7 +165,6 @@ final class LanBridge {
     return "ok";
   }
 
-  @JavascriptInterface
   public void cancelAll() {
     if (!page.trustedApp()) return;
     for (Pending current : pending.values()) fail(current, "cancelled");

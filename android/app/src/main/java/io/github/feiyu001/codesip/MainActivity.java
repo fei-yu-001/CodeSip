@@ -10,6 +10,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.JsPromptResult;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -31,6 +32,7 @@ public final class MainActivity extends Activity {
   private PageState page;
   private QiqiBridge qiqi;
   private LanBridge lan;
+  private BridgeRouter bridgeRouter;
   private FileInbox inbox;
   private ValueCallback<Uri[]> fileCallback;
 
@@ -62,14 +64,16 @@ public final class MainActivity extends Activity {
           runOnUiThread(this::hideError);
         },
         () -> runOnUiThread(this::showError)));
+    bridgeRouter = new BridgeRouter(
+        page,
+        false,
+        new FileBridge(inbox, page, false, null, null),
+        new StorageBridge(new File(getFilesDir(), "userdata"), page),
+        qiqi,
+        lan,
+        new UiBridge(this, webView, page));
     webView.setWebChromeClient(new ChromeClient());
-    webView.addJavascriptInterface(new FileBridge(inbox, page, false, null, null),
-        "CodeSipNativeFiles");
-    webView.addJavascriptInterface(new StorageBridge(new File(getFilesDir(), "userdata"), page),
-        "CodeSipNativeStorage");
-    webView.addJavascriptInterface(qiqi, "CodeSipNativeQiqi");
-    webView.addJavascriptInterface(lan, "CodeSipNativeLan");
-    webView.addJavascriptInterface(new UiBridge(this, webView, page), "CodeSipNativeUi");
+    bridgeRouter.attachMessageListener(webView);
 
     FrameLayout container = new FrameLayout(this);
     container.addView(webView, new FrameLayout.LayoutParams(
@@ -205,6 +209,13 @@ public final class MainActivity extends Activity {
   }
 
   private final class ChromeClient extends WebChromeClient {
+    @Override
+    public boolean onJsPrompt(WebView view, String url, String message, String defaultValue,
+        JsPromptResult result) {
+      return bridgeRouter.onJsPrompt(url, message, result)
+          || super.onJsPrompt(view, url, message, defaultValue, result);
+    }
+
     @Override
     public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
         FileChooserParams params) {

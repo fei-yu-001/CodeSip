@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.ViewGroup;
+import android.webkit.JsPromptResult;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
@@ -13,6 +15,7 @@ import android.webkit.WebView;
 public final class LocalReaderActivity extends Activity {
   private WebView webView;
   private PageState page;
+  private BridgeRouter bridgeRouter;
   private FileInbox inbox;
   private boolean opened;
 
@@ -35,9 +38,25 @@ public final class LocalReaderActivity extends Activity {
     settings.setTextZoom(100);
     webView.setBackgroundColor(0xFFF8F6F0);
     webView.setWebViewClient(new AssetServer(this, page, false));
-    webView.addJavascriptInterface(new FileBridge(inbox, page, true,
-        () -> runOnUiThread(this::openLibrary),
-        () -> runOnUiThread(this::finish)), "CodeSipNativeFiles");
+    bridgeRouter = new BridgeRouter(
+        page,
+        true,
+        new FileBridge(inbox, page, true,
+            () -> runOnUiThread(this::openLibrary),
+            () -> runOnUiThread(this::finish)),
+        null,
+        null,
+        null,
+        null);
+    webView.setWebChromeClient(new WebChromeClient() {
+      @Override
+      public boolean onJsPrompt(WebView view, String url, String message, String defaultValue,
+          JsPromptResult result) {
+        return bridgeRouter.onJsPrompt(url, message, result)
+            || super.onJsPrompt(view, url, message, defaultValue, result);
+      }
+    });
+    bridgeRouter.attachMessageListener(webView);
     setContentView(webView, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.MATCH_PARENT));
     inbox.attachReader(page);

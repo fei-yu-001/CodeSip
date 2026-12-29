@@ -5,7 +5,6 @@ import android.os.Build;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsetsController;
-import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
 final class UiBridge {
@@ -19,7 +18,6 @@ final class UiBridge {
     this.page = page;
   }
 
-  @JavascriptInterface
   public void setTheme(String theme) {
     if (!page.trustedApp()) return;
     final int color;
