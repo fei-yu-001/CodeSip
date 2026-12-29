@@ -31,10 +31,21 @@ pub fn random(size: usize) -> Vec<u8> {
     rand::rngs::OsRng.fill_bytes(&mut b);
     b
 }
+pub const MAX_ACCOUNT_STORAGE: i64 = 512 * 1024 * 1024;
 pub fn transaction(db: &Connection) -> Result<Transaction<'_>> {
     Ok(Transaction::new_unchecked(
         db,
         TransactionBehavior::Immediate,
+    )?)
+}
+pub fn user_storage_bytes(db: &Connection, uid: &str) -> Result<i64> {
+    Ok(db.query_row(
+        "SELECT \
+         (SELECT coalesce(sum(f.size),0) FROM files f JOIN libraries l ON f.library_id=l.id WHERE l.user_id=?1) \
+         + (SELECT coalesce(sum(byte_size),0) FROM server_assets WHERE user_id=?1) \
+         + (SELECT coalesce(sum(length(CAST(content AS BLOB))),0) FROM server_notes WHERE user_id=?1)",
+        [uid],
+        |r| r.get(0),
     )?)
 }
 
@@ -324,14 +335,18 @@ pub fn put_inner(
     deleted: &[String],
     expected: i64,
 ) -> Result<Value> {
-    let rev: Option<i64> = db
-        .query_row("SELECT revision FROM libraries WHERE id=?", [id], |r| {
-            r.get(0)
-        })
-        .optional()?;
-    if rev != Some(expected) {
+    let (rev, uid): (i64, String) = db
+        .query_row(
+            "SELECT revision,user_id FROM libraries WHERE id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(|| ApiError::new(409, "内容已更新，请重新获取清单后重试"))?;
+    if rev != expected {
         return Err(ApiError::new(409, "内容已更新，请重新获取清单后重试"));
     }
+    let before_bytes = user_storage_bytes(db, &uid)?;
     let mut seen = std::collections::HashSet::new();
     for f in files {
         let path = files::clean_path(&f.path)?;
@@ -370,12 +385,8 @@ pub fn put_inner(
     if count > MAX_FILES as i64 || size > MAX_LIBRARY as i64 {
         return Err(ApiError::new(413, "项目最多 4000 个文件，合计 256 MB"));
     }
-    let account: i64 = db.query_row(
-        "SELECT coalesce(sum(f.size),0) FROM files f JOIN libraries l ON f.library_id=l.id WHERE l.user_id=(SELECT user_id FROM libraries WHERE id=?)",
-        [id],
-        |r| r.get(0),
-    )?;
-    if account > 512 * 1024 * 1024 {
+    let after_bytes = user_storage_bytes(db, &uid)?;
+    if after_bytes > MAX_ACCOUNT_STORAGE && after_bytes > before_bytes {
         return Err(ApiError::new(
             413,
             "账号存储已达 512 MB，请删除不再需要的副本",
