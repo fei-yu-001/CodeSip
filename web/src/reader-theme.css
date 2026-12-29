@@ -24,6 +24,10 @@ article.markdown.theme-paper-warm {
   --accent-glacier: #3D7EA6;      /* 冰川蓝 · 链接与提示强调 */
   --status-ok: #3B9A6D;           /* 青松安全绿 · 复制成功 */
 
+  /* 双色键盘焦点环（WCAG 2.2 C40） */
+  --focus-ring-outer: #111827;
+  --focus-ring-inner: #ffffff;
+
   /* 线条与阴影 */
   --border-hairline: #E3DDD2;     /* 极细纸面分割线 */
   --shadow-soft: 0 2px 8px rgba(36, 35, 33, 0.04);
@@ -73,6 +77,7 @@ article.markdown.theme-paper-warm {
 /* ==========================================================================
    2. 夜间主题：松烟暖灰（Warm Slate — 夜间护眼低对比）
    ========================================================================== */
+:root[data-theme="warm-slate"],
 [data-theme="warm-slate"],
 article.markdown.theme-warm-slate,
 article.markdown.theme-space-gray {
@@ -90,6 +95,9 @@ article.markdown.theme-space-gray {
   --accent-border: rgba(255, 255, 255, 0.18);
   --accent-glacier: #6BAAD0;
   --status-ok: #52B788;
+
+  --focus-ring-outer: #f8fafc;
+  --focus-ring-inner: #0f172a;
 
   --border-hairline: #2E323A;
   --shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.3);
@@ -136,6 +144,7 @@ article.markdown.theme-space-gray {
 /* ==========================================================================
    3. 羊皮纸棕（Sepia Parchment — 深度沉浸阅读模式）
    ========================================================================== */
+:root[data-theme="sepia-parchment"],
 [data-theme="sepia-parchment"],
 article.markdown.theme-sepia-parchment,
 article.markdown.theme-terminal-geek {
@@ -153,6 +162,9 @@ article.markdown.theme-terminal-geek {
   --accent-border: #C9B496;
   --accent-glacier: #3D7EA6;
   --status-ok: #3B9A6D;
+
+  --focus-ring-outer: #111827;
+  --focus-ring-inner: #ffffff;
 
   --border-hairline: #DCD0BC;
   --shadow-soft: 0 2px 8px rgba(54, 46, 37, 0.05);
@@ -677,9 +689,13 @@ article.markdown.code-only-mode .markdown-content > *:not(.code-block-source):no
 }
 
 .drawer-input:focus {
-  outline: none;
   border-color: var(--accent-primary);
-  box-shadow: 0 0 0 2px var(--accent-border);
+}
+
+.drawer-input:focus-visible {
+  outline: 2px solid var(--focus-ring-outer);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner);
 }
 
 .drawer-actions {

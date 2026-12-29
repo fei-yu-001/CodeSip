@@ -119,8 +119,9 @@
 }
 
 .reader-tab button:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
+  outline: 2px solid var(--focus-ring-outer, #111827);
   outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px var(--focus-ring-inner, #ffffff);
   border-radius: 8px;
 }
 
@@ -199,8 +200,9 @@
 }
 
 .reader-file-error button:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
+  outline: 2px solid var(--focus-ring-outer, #111827);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner, #ffffff);
 }
 
 .reader-panel .code-reader-toolbar {
@@ -277,8 +279,9 @@
 }
 
 .reader-panel .code-zoom button:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
-  outline-offset: 1px;
+  outline: 2px solid var(--focus-ring-outer, #111827);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner, #ffffff);
 }
 
 .reader-panel .code-annotate-btn {
@@ -307,8 +310,9 @@
 }
 
 .reader-panel .code-annotate-btn:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
+  outline: 2px solid var(--focus-ring-outer, #111827);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner, #ffffff);
 }
 
 [data-theme='warm-slate'] .reader-panel .code-annotate-btn {
@@ -358,13 +362,12 @@
 
 .modal .field > select:focus {
   border-color: var(--accent-primary, #111111);
-  box-shadow: 0 0 0 3px rgba(85, 123, 121, 0.16);
-  outline: none;
 }
 
 .modal .field > select:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
+  outline: 2px solid var(--focus-ring-outer, #111827);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner, #ffffff);
 }
 
 .modal .field > select option {
@@ -440,8 +443,15 @@
 }
 
 .app.reading .file-panel > .file-filter:focus-within {
-  border-color: var(--accent-primary, #111111);
-  box-shadow: 0 0 0 3px rgba(85, 123, 121, 0.14);
+  border-color: var(--focus-ring-outer, #111827);
+  outline: 2px solid var(--focus-ring-outer, #111827);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-ring-inner, #ffffff);
+}
+
+.app.reading .file-panel > .file-filter input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .app.reading .file-panel .tree {
@@ -473,8 +483,9 @@
 
 .app.reading .file-panel .tree summary:focus-visible,
 .app.reading .file-panel .tree-file:focus-visible {
-  outline: 2px solid var(--accent-primary, var(--color-focus, #111111));
+  outline: 2px solid var(--focus-ring-outer, #111827);
   outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px var(--focus-ring-inner, #ffffff);
 }
 
 .app.reading .file-panel > .file-panel-bottom {
