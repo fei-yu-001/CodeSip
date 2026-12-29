@@ -4,6 +4,7 @@ import LocalReader from './LocalReader';
 import { nativeFiles } from './nativeFiles';
 import markdownWorkerUrl from '../markdown/markdown.worker.ts?worker&url';
 import 'katex/dist/katex.min.css';
+import '../../../shared/a11y/skip-link.css';
 import '../reader-theme.css';
 import '../markdown/formatting.css';
 import './local-reader.css';

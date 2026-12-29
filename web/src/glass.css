@@ -423,6 +423,7 @@ textarea::placeholder {
 .auth-form-area {
   background: var(--bg-canvas, #ffffff);
 }
+.auth-card h1,
 .auth-card h2 {
   font-weight: 600;
 }
@@ -827,6 +828,7 @@ textarea::placeholder {
   .auth-form-area {
     padding: 24px 24px calc(40px + env(safe-area-inset-bottom));
   }
+  .auth-card h1,
   .auth-card h2 {
     font-size: 26px;
   }

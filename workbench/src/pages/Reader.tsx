@@ -183,7 +183,7 @@ export default function Reader({ vault, demo, unlocked, notes, noteId, onSelectN
     return (
       <div className="page">
         <section className="panel unavailable">
-          <h2>正在解密密文块…</h2>
+          <h1>正在解密密文块…</h1>
           <p>若长时间未显示，请重新锁定后再试。</p>
         </section>
       </div>

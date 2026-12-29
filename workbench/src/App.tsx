@@ -17,6 +17,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { loadCapabilities, type Capabilities } from './capabilities';
+import { PageMain } from '../../shared/a11y/PageMain';
+import { SkipLink } from '../../shared/a11y/SkipLink';
+import { formatDocumentTitle, useDocumentTitle } from '../../shared/a11y/useDocumentTitle';
 import { navigate, useRoute } from './router';
 import { defaultTheme, themeVars, type ThemeSettings } from './theme';
 import ThemeWorkshop from './ThemeWorkshop';
@@ -208,6 +211,26 @@ export default function App() {
     [decryptedNotes],
   );
 
+  const documentTitle = useMemo(() => {
+    const appName = 'CodeSip 工作台';
+    const fallback = `素笺·代码本 · ${appName}`;
+    if (!capabilities) return fallback;
+    if (path.startsWith('/s/')) {
+      return capabilities.modules.share ? null : `外链分享不可用 · ${appName}`;
+    }
+    if (path === '/overview' || path === '/') return `概览 · ${appName}`;
+    if (path === '/devices' && capabilities.modules.devices) return `设备与安全 · ${appName}`;
+    if (path === '/ai-hub' && capabilities.modules.ai_hub) return `AI 智能体 · ${appName}`;
+    if (path.startsWith('/reader') && capabilities.modules.reader) {
+      return formatDocumentTitle([unlocked ? activeNote?.title : undefined, '阅读库', appName], fallback);
+    }
+    if (path === '/conflicts' && capabilities.modules.conflicts) return `冲突仲裁 · ${appName}`;
+    if (path === '/settings') return `偏好与部署 · ${appName}`;
+    return `模块未启用 · ${appName}`;
+  }, [capabilities, path, unlocked, activeNote]);
+
+  useDocumentTitle(documentTitle, '素笺·代码本 · CodeSip 工作台');
+
   if (!capabilities) {
     return (
       <div className="boot" style={themeVars(theme)}>
@@ -234,16 +257,21 @@ export default function App() {
             <Share token={path.slice(3)} />
           </Suspense>
         ) : (
-          <section className="panel unavailable share-unavailable">
-            <span className="unavailable-icon">
-              <ShieldCheck size={22} />
-            </span>
-            <h2>当前部署模式未启用外链分享</h2>
-            <p>官方控制面不保存快照密文，分享入口已按能力接口隐藏。</p>
-            <button className="primary-button" onClick={() => navigate('/overview')}>
-              回到概览
-            </button>
-          </section>
+          <>
+            <SkipLink />
+            <PageMain className="share-page paper">
+              <section className="panel unavailable share-unavailable">
+                <span className="unavailable-icon">
+                  <ShieldCheck size={22} />
+                </span>
+                <h1>当前部署模式未启用外链分享</h1>
+                <p>官方控制面不保存快照密文，分享入口已按能力接口隐藏。</p>
+                <button className="primary-button" onClick={() => navigate('/overview')}>
+                  回到概览
+                </button>
+              </section>
+            </PageMain>
+          </>
         )}
       </div>
     );
@@ -310,7 +338,7 @@ export default function App() {
         <span className="unavailable-icon">
           <ShieldCheck size={22} />
         </span>
-        <h2>当前部署模式未启用这个模块</h2>
+        <h1>当前部署模式未启用这个模块</h1>
         <p>
           运行模式为 <code>{capabilities.deploy_mode}</code>，数据面入口按能力接口自动隐藏。
         </p>
@@ -361,6 +389,7 @@ export default function App() {
 
   return (
     <div className="app-frame" style={themeVars(theme)}>
+      <SkipLink />
       <div className="wallpaper" aria-hidden="true" />
       <div className={`shell ${workshopOpen ? 'with-workshop' : ''}`}>
         <aside className={`sidebar glass ${sidebarOpen ? 'open' : ''}`}>
@@ -405,6 +434,7 @@ export default function App() {
                     key={item.path}
                     type="button"
                     className={`nav-item ${active ? 'active' : ''}`}
+                    aria-current={active ? 'page' : undefined}
                     onClick={() => navigate(item.path)}
                   >
                     <Icon size={16} strokeWidth={1.75} />
@@ -443,6 +473,7 @@ export default function App() {
                                 <button
                                   type="button"
                                   className={`sidebar-note-item ${selected ? 'active' : ''}`}
+                                  aria-current={selected ? 'page' : undefined}
                                   onClick={() => navigate(`/reader/${note.slug}`)}
                                 >
                                   {note.title}
@@ -521,7 +552,10 @@ export default function App() {
             </button>
           </div>
 
-          <main className={`canvas ${isReaderRoute && unlocked ? 'canvas-reader' : ''}`}>
+          <PageMain
+            scrollable
+            className={`canvas ${isReaderRoute && unlocked ? 'canvas-reader' : ''}`}
+          >
             <Suspense
               fallback={
                 <section className="panel">
@@ -531,7 +565,7 @@ export default function App() {
             >
               {content}
             </Suspense>
-          </main>
+          </PageMain>
         </div>
 
         {workshopOpen && (

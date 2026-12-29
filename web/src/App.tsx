@@ -71,6 +71,9 @@ import {
   X,
 } from 'lucide-react';
 import type { FileEntry, Library, LibraryKind, Manifest, SearchResult } from '../../shared/types';
+import { PageMain } from '../../shared/a11y/PageMain';
+import { SkipLink } from '../../shared/a11y/SkipLink';
+import { formatDocumentTitle, useDocumentTitle } from '../../shared/a11y/useDocumentTitle';
 import { api, HttpError } from './data/http';
 import { cached, save, remove } from './data/localCache';
 import { cacheGeneration } from './data/session';
@@ -943,6 +946,22 @@ export default function App() {
   useDismissibleLayer(!!modal && modal !== 'account', () => {
     if (!busy) setModal(null);
   });
+  const activeFileName = route.file?.split('/').pop();
+  const documentTitle =
+    boot || update.startup
+      ? 'CodeSip · 饭后溜溜码'
+      : !storeEdition && cloudLogin
+        ? null
+        : route.id
+          ? formatDocumentTitle(
+              [activeFileName, manifest?.library.name, 'CodeSip'],
+              'CodeSip · 饭后溜溜码',
+            )
+          : formatDocumentTitle(
+              [route.kind === 'code' ? t.codeTitle : t.notesTitle, 'CodeSip'],
+              'CodeSip · 饭后溜溜码',
+            );
+  useDocumentTitle(documentTitle, 'CodeSip · 饭后溜溜码');
   if (boot || update.startup) return <StartupView />;
   const toast = message ? (
     <div className="toast" role="status">
@@ -973,6 +992,7 @@ export default function App() {
     <div
       className={`app ${route.id ? 'reading' : ''} ${focused && route.id ? 'reading-focused' : ''}`}
     >
+      <SkipLink label={lang === 'en' ? 'Skip to main content' : '跳到主要内容'} />
       <div className="app-wallpaper-backdrop" aria-hidden="true">
         <div className="app-wallpaper-image" />
         <div className="app-wallpaper-veil" />
@@ -980,9 +1000,10 @@ export default function App() {
       <aside className="sidebar">
         <Brand />
         <div className="workspace-label">资料库</div>
-        <nav>
+        <nav aria-label={lang === 'en' ? 'Primary navigation' : '主导航'}>
           <button
             className={route.kind === 'code' ? 'selected' : ''}
+            aria-current={route.kind === 'code' ? 'page' : undefined}
             onClick={() => setRouteTo('code')}
           >
             <Code2 size={19} />
@@ -993,6 +1014,7 @@ export default function App() {
           </button>
           <button
             className={route.kind === 'notes' ? 'selected' : ''}
+            aria-current={route.kind === 'notes' ? 'page' : undefined}
             onClick={() => setRouteTo('notes')}
           >
             <BookOpen size={19} />
@@ -1029,7 +1051,7 @@ export default function App() {
           </div>
         </div>
       </aside>
-      <main className="main">
+      <PageMain className="main">
         <header className="topbar">
           <div className="breadcrumb">
             {!route.id ? (
@@ -1569,7 +1591,7 @@ export default function App() {
               </button>
               <div className="document-name">
                 {isMarkdown ? <FileText size={16} /> : <FileCode2 size={16} />}
-                <span>{route.file?.split('/').pop() || '选择文件开始阅读'}</span>
+                <h1>{route.file?.split('/').pop() || '选择文件开始阅读'}</h1>
               </div>
               <div className="document-tools">
                 <button
@@ -1772,7 +1794,7 @@ export default function App() {
             </footer>
           </section>
         </div>
-      </main>
+      </PageMain>
       {focused && route.id && (
         <button
           className="reader-focus-exit"
@@ -1783,9 +1805,10 @@ export default function App() {
           <span>退出专注</span>
         </button>
       )}
-      <nav className="mobile-nav">
+      <nav className="mobile-nav" aria-label={lang === 'en' ? 'Mobile navigation' : '移动端导航'}>
         <button
           className={!qiqiHomeOpen && route.kind === 'notes' ? 'active' : ''}
+          aria-current={!qiqiHomeOpen && route.kind === 'notes' ? 'page' : undefined}
           onClick={() => {
             window.dispatchEvent(new Event('codesip:close-qiqi'));
             setRouteTo('notes');
@@ -1796,6 +1819,7 @@ export default function App() {
         </button>
         <button
           className={!qiqiHomeOpen && route.kind === 'code' ? 'active' : ''}
+          aria-current={!qiqiHomeOpen && route.kind === 'code' ? 'page' : undefined}
           onClick={() => {
             window.dispatchEvent(new Event('codesip:close-qiqi'));
             setRouteTo('code');
