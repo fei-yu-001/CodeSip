@@ -8,16 +8,17 @@
   --bg-code-paper: #f1eee7;
   --border-paper-line: #e3ddd2;
   --border-strong: #d3cbbd;
+  --border-control: #898378;
   --border-glass: rgba(255, 255, 255, 0.68);
   --ink-primary: #1f1e1c;
   --ink-secondary: #5c5a55;
-  --ink-tertiary: #87837a;
-  --accent-glacier: #4a83aa;
-  --accent-glacier-strong: #396e94;
-  --accent-glacier-soft: rgba(74, 131, 170, 0.12);
-  --accent-tech-pink: #d45b78;
-  --status-e2ee-ok: #3ea56e;
-  --status-gold: #a97b34;
+  --ink-tertiary: #6f6b63;
+  --accent-glacier: #2f668e;
+  --accent-glacier-strong: #255578;
+  --accent-glacier-soft: rgba(47, 102, 142, 0.12);
+  --accent-tech-pink: #b33b59;
+  --status-e2ee-ok: #1e7147;
+  --status-gold: #875d18;
   --diff-add-bg: #e9f4ec;
   --diff-del-bg: #fbeaee;
 
@@ -507,7 +508,7 @@ kbd {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  border: 1px solid rgba(227, 221, 210, 0.75);
+  border: 1px solid var(--border-control);
   background: rgba(255, 254, 250, 0.72);
   color: var(--ink-secondary);
   backdrop-filter: blur(8px);
@@ -700,7 +701,7 @@ kbd {
 
 .ghost-button {
   background: rgba(255, 254, 250, 0.78);
-  border-color: var(--border-paper-line);
+  border-color: var(--border-control);
   color: var(--ink-secondary);
 }
 
@@ -743,7 +744,7 @@ kbd {
   padding: 4px 10px;
   border-radius: var(--radius-pill);
   font-size: 11.5px;
-  border: 1px solid var(--border-paper-line);
+  border: 1px solid var(--border-control);
   white-space: nowrap;
 }
 
@@ -2071,7 +2072,7 @@ kbd {
   gap: 8px;
   padding: 0 11px;
   border-radius: 9px;
-  border: 1px solid var(--border-paper-line);
+  border: 1px solid var(--border-control);
   background: var(--bg-paper-canvas);
   color: var(--ink-tertiary);
   transition: border-color 140ms ease, box-shadow 140ms ease;
@@ -2172,7 +2173,7 @@ kbd {
   flex: none;
   padding: 6px 11px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border-paper-line);
+  border: 1px solid var(--border-control);
   background: rgba(255, 254, 250, 0.78);
   color: var(--ink-secondary);
   font-size: 12px;
@@ -2238,7 +2239,7 @@ kbd {
   align-items: center;
   padding: 4px 11px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border-paper-line);
+  border: 1px solid var(--border-control);
   background: rgba(255, 254, 250, 0.85);
   font-size: 12px;
   font-weight: 500;
