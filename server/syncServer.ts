@@ -16,6 +16,8 @@ export interface ServerChangeItem {
   asset_hashes?: string[];
 }
 
+const ASSET_CHECK_CHUNK_SIZE = 500;
+
 const accountTables = {
   user_devices: `
     device_id TEXT NOT NULL,
@@ -45,6 +47,7 @@ const accountTables = {
 
 export class SyncServerStore {
   db: DatabaseSync;
+  private fullAssetCheckStmt: ReturnType<DatabaseSync['prepare']> | null = null;
 
   constructor(db: DatabaseSync) {
     this.db = db;
@@ -188,14 +191,32 @@ export class SyncServerStore {
   }
 
   checkMissingAssets(userId: string, hashes: string[]): string[] {
-    if (!hashes.length) return [];
-    const missing: string[] = [];
-    const stmt = this.db.prepare(
-      'SELECT 1 FROM server_assets WHERE user_id = ? AND asset_hash = ?',
-    );
+    if (!Array.isArray(hashes) || !hashes.length) return [];
     for (const h of hashes) {
-      const exists = stmt.get(userId, h);
-      if (!exists) missing.push(h);
+      if (typeof h !== 'string') throw new ApiError(400, '资产标识无效');
+    }
+
+    const unique = Array.from(new Set(hashes));
+    const existing = new Set<string>();
+    for (let i = 0; i < unique.length; i += ASSET_CHECK_CHUNK_SIZE) {
+      const chunk = unique.slice(i, i + ASSET_CHECK_CHUNK_SIZE);
+      const stmt =
+        chunk.length === ASSET_CHECK_CHUNK_SIZE
+          ? (this.fullAssetCheckStmt ??= this.db.prepare(
+              `SELECT asset_hash FROM server_assets WHERE user_id = ? AND asset_hash IN (${new Array(ASSET_CHECK_CHUNK_SIZE).fill('?').join(',')})`,
+            ))
+          : this.db.prepare(
+              `SELECT asset_hash FROM server_assets WHERE user_id = ? AND asset_hash IN (${new Array(chunk.length).fill('?').join(',')})`,
+            );
+      const rows = stmt.all(userId, ...chunk) as Array<{ asset_hash: string }>;
+      for (const row of rows) {
+        existing.add(row.asset_hash);
+      }
+    }
+
+    const missing: string[] = [];
+    for (const h of hashes) {
+      if (!existing.has(h)) missing.push(h);
     }
     return missing;
   }
