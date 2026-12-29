@@ -85,6 +85,7 @@ import {
 import { formatBytes, relativeDate } from './format';
 import { readTheme, type ReaderTheme, type OutlineItem } from './readerState';
 import { navigateHash, useDismissibleLayer } from './readerNavigation';
+import { useFocusLayer, useMediaQuery } from '../../shared/ui/focusLayer';
 import Modal from './Modal';
 import { useLibrarySync } from './useLibrarySync';
 import LibrarySyncStatus from './LibrarySyncStatus';
@@ -936,7 +937,16 @@ export default function App() {
   useEffect(() => {
     if (!route.id) setFocused(false);
   }, [route.id]);
+  const filePanelRef = useRef<HTMLElement>(null);
+  const isMobileFileDrawer = useMediaQuery('(max-width: 760px)');
+  const fileDrawerModal = showTree && !!route.id && isMobileFileDrawer;
   useDismissibleLayer(showTree, () => setShowTree(false));
+  useFocusLayer({
+    active: fileDrawerModal,
+    containerRef: filePanelRef,
+    modal: true,
+    onEscape: () => setShowTree(false),
+  });
   useDismissibleLayer(showSearch, () => setShowSearch(false));
   useDismissibleLayer(showOutline, () => setShowOutline(false));
   useDismissibleLayer(themeMenuOpen, () => setThemeMenuOpen(false));
@@ -1367,8 +1377,12 @@ export default function App() {
         )}
         <div className="reader-layout" hidden={!route.id}>
           <aside
+            ref={filePanelRef}
             id="project-file-tree"
+            role={fileDrawerModal ? 'dialog' : undefined}
+            aria-modal={fileDrawerModal || undefined}
             aria-label="项目目录"
+            tabIndex={fileDrawerModal ? -1 : undefined}
             className={`file-panel ${showTree ? 'open' : ''}`}
           >
             <div className="panel-title">
@@ -1530,7 +1544,14 @@ export default function App() {
               </button>
             </div>
           </aside>
-          {showTree && <div className="tree-scrim" onClick={() => setShowTree(false)} />}
+          {showTree && (
+            <div
+              className="tree-scrim"
+              data-focus-layer-backdrop="true"
+              aria-hidden="true"
+              onClick={() => setShowTree(false)}
+            />
+          )}
           <section className="document">
             <MobileReaderToolbar
               path={route.file}

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { hasActiveEscapeLayer } from '../../shared/ui/focusLayer';
 
 const marker = 'codesipLayer';
 let nextId = 0;
@@ -47,6 +48,7 @@ export function useDismissibleLayer(open: boolean, close: () => void) {
       if (location.href !== url) closeRef.current();
     };
     const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || hasActiveEscapeLayer()) return;
       if (event.key === 'Escape' && id !== undefined && history.state?.[marker] === id) {
         event.preventDefault();
         closeRef.current();

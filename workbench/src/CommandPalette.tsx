@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, Search, X, type LucideIcon } from 'lucide-react';
+import { useFocusLayer } from '../../shared/ui/focusLayer';
 
 export interface CommandItem {
   id: string;
@@ -18,6 +19,7 @@ interface Props {
 export default function CommandPalette({ open, items, onClose }: Props) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const filtered = useMemo(() => {
@@ -32,14 +34,18 @@ export default function CommandPalette({ open, items, onClose }: Props) {
     if (!open) return;
     setQuery('');
     setActive(0);
-    const timer = window.setTimeout(() => inputRef.current?.focus(), 40);
-    return () => window.clearTimeout(timer);
   }, [open]);
+
+  useFocusLayer({
+    active: open,
+    containerRef: panelRef,
+    initialFocusRef: inputRef,
+    onEscape: onClose,
+  });
 
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
       if (event.key === 'ArrowDown') {
         event.preventDefault();
         setActive((value) => Math.min(filtered.length - 1, value + 1));
@@ -64,9 +70,23 @@ export default function CommandPalette({ open, items, onClose }: Props) {
   if (!open) return null;
 
   return (
-    <div className="palette-layer" role="dialog" aria-modal="true" aria-label="命令面板">
-      <button className="palette-backdrop" onClick={onClose} aria-label="关闭命令面板" />
-      <div className="palette-panel">
+    <div className="palette-layer">
+      <button
+        type="button"
+        className="palette-backdrop"
+        tabIndex={-1}
+        aria-hidden="true"
+        data-focus-layer-backdrop="true"
+        onClick={onClose}
+      />
+      <div
+        ref={panelRef}
+        className="palette-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="命令面板"
+        tabIndex={-1}
+      >
         <header className="palette-input">
           <Search size={17} />
           <input

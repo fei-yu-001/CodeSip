@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { Code2, Eye, Maximize2, Minimize2, Play, RotateCcw, Sparkles } from 'lucide-react';
 import { useDismissibleLayer } from './readerNavigation';
+import { useFocusLayer } from '../../shared/ui/focusLayer';
 import {
   extractWidgetTitle,
   unwrapWidgetCode,
@@ -61,6 +62,8 @@ export default function InteractiveWidget({
   streaming?: boolean;
 }) {
   const widgetId = useId();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const fullscreenBtnRef = useRef<HTMLButtonElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const title = useMemo(() => extractWidgetTitle(code), [code]);
   const unwrappedCode = useMemo(() => unwrapWidgetCode(code), [code]);
@@ -75,6 +78,13 @@ export default function InteractiveWidget({
   }, [autoRun, streaming]);
 
   useDismissibleLayer(fullscreen, () => setFullscreen(false));
+  useFocusLayer({
+    active: fullscreen,
+    containerRef: cardRef,
+    initialFocusRef: fullscreenBtnRef,
+    fallbackFocusRef: fullscreenBtnRef,
+    onEscape: () => setFullscreen(false),
+  });
 
   const postRender = useCallback(() => {
     const win = iframeRef.current?.contentWindow;
@@ -115,10 +125,12 @@ export default function InteractiveWidget({
 
   const card = (
     <div
+      ref={cardRef}
       className={`interactive-widget-card${fullscreen ? ' is-fullscreen' : ''}`}
       role={fullscreen ? 'dialog' : undefined}
       aria-modal={fullscreen || undefined}
       aria-label={fullscreen ? title : undefined}
+      tabIndex={fullscreen ? -1 : undefined}
     >
       <div className="interactive-widget-header">
         <div className="interactive-widget-title">
@@ -150,6 +162,7 @@ export default function InteractiveWidget({
               )}
               {running && (
                 <button
+                  ref={fullscreenBtnRef}
                   type="button"
                   className="interactive-widget-btn"
                   aria-label={fullscreen ? '退出全屏' : '全屏查看'}

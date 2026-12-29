@@ -1,6 +1,7 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useDismissibleLayer } from './readerNavigation';
+import { useFocusLayer } from '../../shared/ui/focusLayer';
 import {
   Copy,
   Check,
@@ -31,6 +32,7 @@ export function CodeBlockView({
   const [fullscreen, setFullscreen] = useState(false);
   const [fontSize, setFontSize] = useState(13);
   const cardRef = useRef<HTMLDivElement>(null);
+  const fullscreenBtnRef = useRef<HTMLButtonElement>(null);
   const placeholderHeight = useRef(200);
   const [copyError, setCopyError] = useState(false);
   const [compareMode, setCompareMode] = useState(false);
@@ -39,12 +41,13 @@ export function CodeBlockView({
   const isLongCode = lines.length > 18;
 
   useDismissibleLayer(fullscreen, () => setFullscreen(false));
-  useEffect(() => {
-    if (!fullscreen) return;
-    const previous = document.activeElement as HTMLElement | null;
-    cardRef.current?.querySelector<HTMLButtonElement>('button[title="退出全屏"]')?.focus();
-    return () => previous?.focus();
-  }, [fullscreen]);
+  useFocusLayer({
+    active: fullscreen,
+    containerRef: cardRef,
+    initialFocusRef: fullscreenBtnRef,
+    fallbackFocusRef: fullscreenBtnRef,
+    onEscape: () => setFullscreen(false),
+  });
 
   const handleCopy = async () => {
     setCopyError(false);
@@ -64,6 +67,7 @@ export function CodeBlockView({
       role={fullscreen ? 'dialog' : undefined}
       aria-modal={fullscreen || undefined}
       aria-label={fullscreen ? '代码全屏阅读' : undefined}
+      tabIndex={fullscreen ? -1 : undefined}
     >
       <div className="code-block-header">
         <div className="code-block-meta">
@@ -104,6 +108,7 @@ export function CodeBlockView({
           </button>
 
           <button
+            ref={fullscreenBtnRef}
             type="button"
             className="code-tool-btn"
             onClick={() => {
@@ -191,7 +196,12 @@ export function CodeBlockView({
       <div className="code-block-placeholder" style={{ height: placeholderHeight.current }} />
       {createPortal(
         <>
-          <div className="code-fullscreen-backdrop" onClick={() => setFullscreen(false)} />
+          <div
+            className="code-fullscreen-backdrop"
+            data-focus-layer-backdrop="true"
+            aria-hidden="true"
+            onClick={() => setFullscreen(false)}
+          />
           {card}
         </>,
         document.body,
