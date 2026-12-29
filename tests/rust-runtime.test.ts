@@ -193,3 +193,63 @@ test('Rust startup migrates legacy account keys and keeps existing sessions, not
     rollback.db.close();
   }
 });
+
+test('Node Store migrates files_library_size_path to covering index files_library_manifest', async (t) => {
+  const root = path.resolve('.local');
+  mkdirSync(root, { recursive: true });
+  const temporary = mkdtempSync(path.join(root, 'store-index-migration-'));
+  const filename = path.join(temporary, 'fixture.sqlite');
+  t.after(() => {
+    assert.equal(path.dirname(temporary), root);
+    rmSync(temporary, { recursive: true, force: true });
+  });
+
+  const legacy = new DatabaseSync(filename);
+  legacy.exec(`
+    CREATE TABLE users(id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL);
+    CREATE TABLE libraries(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('code','notes')),revision INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL);
+    CREATE TABLE files(library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,path TEXT NOT NULL,hash TEXT NOT NULL,size INTEGER NOT NULL,is_text INTEGER NOT NULL,media_type TEXT NOT NULL,content BLOB NOT NULL,PRIMARY KEY(library_id,path));
+    CREATE INDEX files_library_size_path ON files(library_id,size,path);
+    INSERT INTO users VALUES('owner','owner@example.test','unused');
+    INSERT INTO libraries VALUES('library','owner','Synthetic','notes',0,'now');
+    INSERT INTO files VALUES('library','note.md','hash',1,1,'text/plain',x'78');
+  `);
+  legacy.close();
+
+  const first = new Store(filename);
+  first.db.close();
+  const second = new Store(filename);
+  try {
+    assert.equal(
+      second.db.prepare("SELECT 1 FROM sqlite_master WHERE name='files_library_size_path'").get(),
+      undefined,
+    );
+    assert.ok(
+      second.db.prepare("SELECT 1 FROM sqlite_master WHERE name='files_library_manifest'").get(),
+    );
+    const row = second.db
+      .prepare("SELECT content FROM files WHERE library_id='library' AND path='note.md'")
+      .get() as { content: Uint8Array };
+    assert.deepEqual(Buffer.from(row.content), Buffer.from('x'));
+
+    const plan = (
+      second.db
+        .prepare(
+          'EXPLAIN QUERY PLAN SELECT path,hash,size,is_text,media_type FROM files WHERE library_id=? ORDER BY path',
+        )
+        .all('library') as { detail: string }[]
+    ).map((r) => r.detail);
+    assert.ok(
+      plan.some((d) =>
+        d.includes('SEARCH files USING COVERING INDEX files_library_manifest (library_id=?)'),
+      ),
+      `unexpected manifest plan: ${JSON.stringify(plan)}`,
+    );
+    assert.ok(
+      !plan.some((d) => d.includes('USE TEMP B-TREE')),
+      `manifest query should not require a temporary sort: ${JSON.stringify(plan)}`,
+    );
+  } finally {
+    second.db.close();
+  }
+});

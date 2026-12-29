@@ -39,6 +39,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS libraries(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('code','notes')),revision INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS files(library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,path TEXT NOT NULL,hash TEXT NOT NULL,size INTEGER NOT NULL,is_text INTEGER NOT NULL,media_type TEXT NOT NULL,content BLOB NOT NULL,PRIMARY KEY(library_id,path));
+      DROP INDEX IF EXISTS files_library_size_path;
+      CREATE INDEX IF NOT EXISTS files_library_manifest ON files(library_id,path,hash,size,is_text,media_type);
       CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY,hash TEXT UNIQUE NOT NULL,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,created_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS library_owner ON libraries(user_id);
       CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
