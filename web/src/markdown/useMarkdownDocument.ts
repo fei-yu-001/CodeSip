@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import type { MarkdownChunk, ParseResponse } from './types';
+import type { MarkdownChunk } from './types';
 import type { OutlineItem } from '../readerState';
 import markdownWorkerUrl from './markdown.worker.ts?worker&url';
+import { MarkdownWorkerClient, type ParseHandle } from './workerClient';
 
 interface Snapshot {
   text: string;
@@ -18,48 +19,50 @@ const empty = (text: string): Snapshot => ({
   error: false,
 });
 
+let sharedClient: MarkdownWorkerClient | null = null;
+function getMarkdownWorkerClient(): MarkdownWorkerClient {
+  if (!sharedClient) {
+    sharedClient = new MarkdownWorkerClient({
+      createWorker: () => new Worker(markdownWorkerUrl, { type: 'module' }),
+    });
+  }
+  return sharedClient;
+}
+
 export function useMarkdownDocument(text: string) {
   const [snapshot, setSnapshot] = useState<Snapshot>(() => empty(text));
   const [attempt, setAttempt] = useState(0);
-  const workerRef = useRef<Worker | null>(null);
+  const handleRef = useRef<ParseHandle | null>(null);
   const current = snapshot.text === text ? snapshot : empty(text);
   useEffect(() => {
     setSnapshot(empty(text));
     // Empty/source-only/local text views need no parser thread or module evaluation.
     if (!text.length) return;
-    let worker: Worker;
-    try {
-      worker = new Worker(markdownWorkerUrl, { type: 'module' });
-    } catch {
-      setSnapshot({ ...empty(text), error: true });
-      return;
-    }
-    workerRef.current = worker;
-    worker.onmessage = ({ data }: MessageEvent<ParseResponse>) => {
-      if (data.type === 'document') {
-        setSnapshot({ text, chunks: [], outline: data.outline, total: data.total, error: false });
-      } else if (data.type === 'chunk') {
-        setSnapshot((state) => ({ ...state, chunks: [...state.chunks, data.chunk] }));
-      } else {
+    let active = true;
+    const handle = getMarkdownWorkerClient().start(text, {
+      onDocument(outline, total) {
+        if (!active) return;
+        setSnapshot({ text, chunks: [], outline, total, error: false });
+      },
+      onChunk(chunk) {
+        if (!active) return;
+        setSnapshot((state) => ({ ...state, chunks: [...state.chunks, chunk] }));
+      },
+      onError() {
+        if (!active) return;
         setSnapshot((state) => ({ ...state, error: true }));
-        worker.terminate();
-      }
-    };
-    worker.onerror = (event) => {
-      event.preventDefault();
-      setSnapshot((state) => ({ ...state, error: true }));
-      worker.terminate();
-    };
-    worker.postMessage({ type: 'parse', text });
+      },
+    });
+    handleRef.current = handle;
     return () => {
-      workerRef.current = null;
-      worker.terminate();
+      active = false;
+      handleRef.current = null;
+      handle.cancel();
     };
   }, [text, attempt]);
   useEffect(() => {
     if (current.total !== undefined && current.chunks.length === current.total) {
-      workerRef.current?.terminate();
-      workerRef.current = null;
+      handleRef.current = null;
       return;
     }
     if (current.error || current.total === undefined) return;
@@ -67,7 +70,7 @@ export function useMarkdownDocument(text: string) {
     // flood the main thread with messages or starve touch/scroll input.
     let timer: ReturnType<typeof setTimeout>;
     const frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => workerRef.current?.postMessage({ type: 'next' }), 0);
+      timer = setTimeout(() => handleRef.current?.requestNext(), 0);
     });
     return () => {
       cancelAnimationFrame(frame);

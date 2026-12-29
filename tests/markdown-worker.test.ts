@@ -2,6 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { RootContent } from 'hast';
 import { parseMarkdown } from '../web/src/markdown/parse';
+import { createMarkdownWorkerHandler } from '../web/src/markdown/workerHandler';
+import {
+  DEFAULT_IDLE_TIMEOUT_MS,
+  MarkdownWorkerClient,
+  type MarkdownWorkerLike,
+} from '../web/src/markdown/workerClient';
+import type {
+  MarkdownChunk,
+  MarkdownDocument,
+  ParseRequest,
+  ParseResponse,
+} from '../web/src/markdown/types';
 
 function elements(nodes: RootContent[]): Extract<RootContent, { type: 'element' }>[] {
   return nodes.flatMap((node) =>
@@ -185,4 +197,487 @@ test('markdown following </details> without a blank line still parses headings, 
   assert.equal(parsed.outline[0].line, 7);
   assert.match(parsed.outline[0].name, /第 5 题/);
   assert.deepEqual(structuredClone(parsed), parsed);
+});
+
+class FakeWorker implements MarkdownWorkerLike {
+  onmessage: ((event: MessageEvent<ParseResponse>) => void) | null = null;
+  onerror: ((event: ErrorEvent) => void) | null = null;
+  onmessageerror: ((event: MessageEvent) => void) | null = null;
+  readonly posted: ParseRequest[] = [];
+  terminated = false;
+  readonly handler: ReturnType<typeof createMarkdownWorkerHandler>;
+  private queued: ParseResponse[] = [];
+  private manualDelivery: boolean;
+
+  constructor(
+    parse: (text: string) => MarkdownDocument = parseMarkdown,
+    options?: { manualDelivery?: boolean },
+  ) {
+    this.manualDelivery = options?.manualDelivery ?? false;
+    this.handler = createMarkdownWorkerHandler((message) => {
+      if (this.terminated) return;
+      if (this.manualDelivery) {
+        this.queued.push(message);
+      } else {
+        this.deliver(message);
+      }
+    }, parse);
+  }
+
+  postMessage(message: ParseRequest): void {
+    this.posted.push(message);
+    if (!this.terminated) {
+      this.handler(message);
+    }
+  }
+
+  deliver(message: ParseResponse): void {
+    if (this.terminated) return;
+    this.onmessage?.({ data: message } as MessageEvent<ParseResponse>);
+  }
+
+  flush(filter?: (message: ParseResponse) => boolean): void {
+    const remaining: ParseResponse[] = [];
+    for (const message of this.queued) {
+      if (!filter || filter(message)) {
+        this.deliver(message);
+      } else {
+        remaining.push(message);
+      }
+    }
+    this.queued = remaining;
+  }
+
+  emitError(): boolean {
+    let prevented = false;
+    const event = {
+      preventDefault() {
+        prevented = true;
+      },
+    } as ErrorEvent;
+    this.onerror?.(event);
+    return prevented;
+  }
+
+  emitMessageError(): void {
+    this.onmessageerror?.({} as MessageEvent);
+  }
+
+  terminate(): void {
+    this.terminated = true;
+  }
+}
+
+function createFakeTimers() {
+  let nextId = 1;
+  const timers = new Map<number, { callback: () => void; ms: number }>();
+  return {
+    timers,
+    setTimeoutFn: (callback: () => void, ms: number) => {
+      const id = nextId++;
+      timers.set(id, { callback, ms });
+      return id as unknown as ReturnType<typeof setTimeout>;
+    },
+    clearTimeoutFn: (timer: ReturnType<typeof setTimeout>) => {
+      timers.delete(timer as unknown as number);
+    },
+    runAll() {
+      for (const [id, entry] of Array.from(timers.entries())) {
+        timers.delete(id);
+        entry.callback();
+      }
+    },
+  };
+}
+
+function makeDoc(label: string, chunkCount: number): MarkdownDocument {
+  const chunks: MarkdownChunk[] = Array.from({ length: chunkCount }, (_, i) => ({
+    tree: {
+      type: 'root',
+      children: [{ type: 'text', value: `${label}-chunk-${i}` }],
+    },
+    startLine: i + 1,
+    endLine: i + 1,
+  }));
+  return {
+    outline: [{ name: label, line: 1, level: 1 }],
+    chunks,
+  };
+}
+
+test('switching between multiple documents reuses a single Worker instance and clears buffers', () => {
+  const workers: FakeWorker[] = [];
+  const fakeTimers = createFakeTimers();
+  const client = new MarkdownWorkerClient({
+    createWorker: () => {
+      const w = new FakeWorker((text) => {
+        if (text === 'empty-doc') return { outline: [], chunks: [] };
+        return makeDoc(text, 2);
+      });
+      workers.push(w);
+      return w;
+    },
+    setTimeoutFn: fakeTimers.setTimeoutFn,
+    clearTimeoutFn: fakeTimers.clearTimeoutFn,
+  });
+
+  const results: Array<{ outline: string[]; chunks: string[]; total?: number }> = [];
+  for (const docText of ['doc-a', 'empty-doc', 'doc-b']) {
+    const rec: { outline: string[]; chunks: string[]; total?: number } = {
+      outline: [],
+      chunks: [],
+    };
+    const handle = client.start(docText, {
+      onDocument(outline, total) {
+        rec.outline = outline.map((item) => item.name);
+        rec.total = total;
+      },
+      onChunk(chunk) {
+        const textNode = chunk.tree.children[0] as { value: string };
+        rec.chunks.push(textNode.value);
+      },
+      onError() {
+        assert.fail('unexpected error');
+      },
+    });
+    for (let i = 0; i < (rec.total ?? 0); i++) {
+      handle.requestNext();
+    }
+    results.push(rec);
+  }
+
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].terminated, false);
+  assert.equal(workers[0].handler.activeStreamCount, 0);
+  assert.equal(client.activeCount, 0);
+  assert.deepEqual(results, [
+    { outline: ['doc-a'], chunks: ['doc-a-chunk-0', 'doc-a-chunk-1'], total: 2 },
+    { outline: [], chunks: [], total: 0 },
+    { outline: ['doc-b'], chunks: ['doc-b-chunk-0', 'doc-b-chunk-1'], total: 2 },
+  ]);
+  // Parse requests keep type: 'parse' and monotonic requestId.
+  const parseRequests = workers[0].posted.filter((m) => m.type === 'parse');
+  assert.deepEqual(
+    parseRequests.map((m) => m.requestId),
+    [1, 2, 3],
+  );
+  client.dispose();
+});
+
+test('concurrent callers receive only their own requestId chunks without cross-talk', () => {
+  const workers: FakeWorker[] = [];
+  const fakeTimers = createFakeTimers();
+  const client = new MarkdownWorkerClient({
+    createWorker: () => {
+      const w = new FakeWorker((text) => makeDoc(text, 2), { manualDelivery: true });
+      workers.push(w);
+      return w;
+    },
+    setTimeoutFn: fakeTimers.setTimeoutFn,
+    clearTimeoutFn: fakeTimers.clearTimeoutFn,
+  });
+
+  const left = { outline: [] as string[], chunks: [] as string[], errors: 0 };
+  const right = { outline: [] as string[], chunks: [] as string[], errors: 0 };
+
+  const h1 = client.start('left', {
+    onDocument(outline) {
+      left.outline = outline.map((o) => o.name);
+    },
+    onChunk(chunk) {
+      left.chunks.push((chunk.tree.children[0] as { value: string }).value);
+    },
+    onError() {
+      left.errors++;
+    },
+  });
+  const h2 = client.start('right', {
+    onDocument(outline) {
+      right.outline = outline.map((o) => o.name);
+    },
+    onChunk(chunk) {
+      right.chunks.push((chunk.tree.children[0] as { value: string }).value);
+    },
+    onError() {
+      right.errors++;
+    },
+  });
+
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].handler.activeStreamCount, 2);
+
+  // Deliver right document first, then left document (out of order).
+  workers[0].flush((m) => m.requestId === h2.requestId);
+  workers[0].flush((m) => m.requestId === h1.requestId);
+
+  // Interleave next-chunk requests across both callers.
+  h1.requestNext();
+  h2.requestNext();
+  workers[0].flush((m) => m.requestId === h2.requestId);
+  workers[0].flush((m) => m.requestId === h1.requestId);
+
+  h2.requestNext();
+  h1.requestNext();
+  workers[0].flush();
+
+  assert.deepEqual(left, {
+    outline: ['left'],
+    chunks: ['left-chunk-0', 'left-chunk-1'],
+    errors: 0,
+  });
+  assert.deepEqual(right, {
+    outline: ['right'],
+    chunks: ['right-chunk-0', 'right-chunk-1'],
+    errors: 0,
+  });
+  assert.equal(workers[0].handler.activeStreamCount, 0);
+  assert.equal(client.activeCount, 0);
+  client.dispose();
+});
+
+test('cancelling clears worker buffers and drops stale responses', () => {
+  const workers: FakeWorker[] = [];
+  const fakeTimers = createFakeTimers();
+  const client = new MarkdownWorkerClient({
+    createWorker: () => {
+      const w = new FakeWorker((text) => makeDoc(text, 3), { manualDelivery: true });
+      workers.push(w);
+      return w;
+    },
+    setTimeoutFn: fakeTimers.setTimeoutFn,
+    clearTimeoutFn: fakeTimers.clearTimeoutFn,
+  });
+
+  let staleEvents = 0;
+  const first = client.start('first-doc', {
+    onDocument() {
+      staleEvents++;
+    },
+    onChunk() {
+      staleEvents++;
+    },
+    onError() {
+      staleEvents++;
+    },
+  });
+
+  assert.equal(workers[0].handler.activeStreamCount, 1);
+  // Cancel before queued document response is delivered.
+  first.cancel();
+  assert.equal(workers[0].handler.activeStreamCount, 0);
+  assert.ok(workers[0].posted.some((m) => m.type === 'cancel' && m.requestId === first.requestId));
+
+  // Flushing stale responses from cancelled request must be ignored.
+  workers[0].flush();
+  assert.equal(staleEvents, 0);
+
+  // Subsequent requestNext on cancelled handle is a no-op.
+  const postedCount = workers[0].posted.length;
+  first.requestNext();
+  assert.equal(workers[0].posted.length, postedCount);
+  client.dispose();
+});
+
+test('idle timeout terminates the worker after 60s and recreates it on the next parse', () => {
+  const workers: FakeWorker[] = [];
+  const fakeTimers = createFakeTimers();
+  const client = new MarkdownWorkerClient({
+    createWorker: () => {
+      const w = new FakeWorker((text) => makeDoc(text, 1));
+      workers.push(w);
+      return w;
+    },
+    setTimeoutFn: fakeTimers.setTimeoutFn,
+    clearTimeoutFn: fakeTimers.clearTimeoutFn,
+  });
+
+  const h1 = client.start('note-1', {
+    onDocument() {},
+    onChunk() {},
+    onError() {
+      assert.fail('unexpected error');
+    },
+  });
+  // Active request in progress -> no idle timer yet.
+  assert.equal(fakeTimers.timers.size, 0);
+
+  h1.requestNext();
+  // Completed -> 60s idle timer scheduled.
+  assert.equal(fakeTimers.timers.size, 1);
+  const [timer] = Array.from(fakeTimers.timers.values());
+  assert.equal(timer.ms, DEFAULT_IDLE_TIMEOUT_MS);
+  assert.equal(timer.ms, 60_000);
+
+  // Starting a new request before timeout cancels the idle timer and reuses worker #1.
+  const h2 = client.start('note-2', {
+    onDocument() {},
+    onChunk() {},
+    onError() {
+      assert.fail('unexpected error');
+    },
+  });
+  assert.equal(fakeTimers.timers.size, 0);
+  assert.equal(workers.length, 1);
+  h2.requestNext();
+  assert.equal(fakeTimers.timers.size, 1);
+
+  // Letting the 60s idle timer fire terminates worker #1.
+  fakeTimers.runAll();
+  assert.equal(workers[0].terminated, true);
+  assert.equal(client.hasWorker, false);
+
+  // Next parse transparently spawns worker #2.
+  const chunks: string[] = [];
+  const h3 = client.start('note-3', {
+    onDocument() {},
+    onChunk(chunk) {
+      chunks.push((chunk.tree.children[0] as { value: string }).value);
+    },
+    onError() {
+      assert.fail('unexpected error');
+    },
+  });
+  h3.requestNext();
+  assert.equal(workers.length, 2);
+  assert.equal(workers[1].terminated, false);
+  assert.deepEqual(chunks, ['note-3-chunk-0']);
+  client.dispose();
+});
+
+test('worker crash (onerror, onmessageerror, constructor failure) notifies callers and recovers cleanly', () => {
+  const workers: FakeWorker[] = [];
+  let failConstructor = true;
+  const fakeTimers = createFakeTimers();
+  const client = new MarkdownWorkerClient({
+    createWorker: () => {
+      if (failConstructor) {
+        failConstructor = false;
+        throw new Error('spawn failed');
+      }
+      const w = new FakeWorker((text) => makeDoc(text, 2), { manualDelivery: true });
+      workers.push(w);
+      return w;
+    },
+    setTimeoutFn: fakeTimers.setTimeoutFn,
+    clearTimeoutFn: fakeTimers.clearTimeoutFn,
+  });
+
+  // 1. Constructor failure marks caller with error and leaves singleton unset.
+  let ctorErrors = 0;
+  client.start('doc-ctor-fail', {
+    onDocument() {},
+    onChunk() {},
+    onError() {
+      ctorErrors++;
+    },
+  });
+  assert.equal(ctorErrors, 1);
+  assert.equal(client.hasWorker, false);
+
+  // 2. Worker onerror marks all in-flight callers with error and resets singleton.
+  let errA = 0;
+  let errB = 0;
+  client.start('doc-a', {
+    onDocument() {},
+    onChunk() {},
+    onError() {
+      errA++;
+    },
+  });
+  client.start('doc-b', {
+    onDocument() {},
+    onChunk() {},
+    onError() {
+      errB++;
+    },
+  });
+  assert.equal(workers.length, 1);
+  const prevented = workers[0].emitError();
+  assert.equal(prevented, true);
+  assert.equal(errA, 1);
+  assert.equal(errB, 1);
+  assert.equal(workers[0].terminated, true);
+  assert.equal(client.hasWorker, false);
+
+  // 3. Subsequent parse spawns a fresh worker and succeeds; onmessageerror also recovers.
+  let msgErr = 0;
+  client.start('doc-msg-err', {
+    onDocument() {},
+    onChunk() {},
+    onError() {
+      msgErr++;
+    },
+  });
+  assert.equal(workers.length, 2);
+  workers[1].emitMessageError();
+  assert.equal(msgErr, 1);
+  assert.equal(workers[1].terminated, true);
+  assert.equal(client.hasWorker, false);
+
+  const recovered: string[] = [];
+  const h = client.start('recovered', {
+    onDocument() {},
+    onChunk(chunk) {
+      recovered.push((chunk.tree.children[0] as { value: string }).value);
+    },
+    onError() {
+      assert.fail('unexpected error');
+    },
+  });
+  assert.equal(workers.length, 3);
+  workers[2].flush();
+  h.requestNext();
+  h.requestNext();
+  workers[2].flush();
+  assert.deepEqual(recovered, ['recovered-chunk-0', 'recovered-chunk-1']);
+  client.dispose();
+});
+
+test('per-request parser exception only errors that request without terminating the shared worker', () => {
+  const workers: FakeWorker[] = [];
+  const fakeTimers = createFakeTimers();
+  const client = new MarkdownWorkerClient({
+    createWorker: () => {
+      const w = new FakeWorker((text) => {
+        if (text === 'bad-secret-note') throw new Error('boom: bad-secret-note');
+        return makeDoc(text, 1);
+      });
+      workers.push(w);
+      return w;
+    },
+    setTimeoutFn: fakeTimers.setTimeoutFn,
+    clearTimeoutFn: fakeTimers.clearTimeoutFn,
+  });
+
+  let badErrors = 0;
+  client.start('bad-secret-note', {
+    onDocument() {
+      assert.fail('should not deliver document');
+    },
+    onChunk() {
+      assert.fail('should not deliver chunk');
+    },
+    onError() {
+      badErrors++;
+    },
+  });
+  assert.equal(badErrors, 1);
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].terminated, false);
+  assert.equal(workers[0].handler.activeStreamCount, 0);
+
+  const goodChunks: string[] = [];
+  const good = client.start('good-note', {
+    onDocument() {},
+    onChunk(chunk) {
+      goodChunks.push((chunk.tree.children[0] as { value: string }).value);
+    },
+    onError() {
+      assert.fail('unexpected error');
+    },
+  });
+  good.requestNext();
+  assert.equal(workers.length, 1);
+  assert.deepEqual(goodChunks, ['good-note-chunk-0']);
+  client.dispose();
 });
