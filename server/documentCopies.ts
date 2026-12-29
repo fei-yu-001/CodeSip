@@ -36,7 +36,7 @@ export class DocumentCopyStore {
     const path = cleanPath(input?.path);
     if (library.kind !== 'notes' || !/\.(md|mdown|markdown|markdn)$/i.test(path))
       throw new ApiError(400, '仅支持编辑 Markdown 笔记的阅读版本');
-    const source = this.store.file(userId, libraryId, path);
+    const source = this.store.fileMeta(userId, libraryId, path);
     if (!source.is_text) throw new ApiError(400, '这份文件不支持编辑');
     if (
       typeof input.content !== 'string' ||

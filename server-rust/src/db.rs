@@ -301,6 +301,12 @@ pub struct File {
     pub is_text: bool,
     pub media: String,
 }
+#[derive(Debug)]
+pub struct FileMeta {
+    pub is_text: bool,
+    #[allow(dead_code)]
+    pub media: String,
+}
 pub fn file(db: &Connection, uid: &str, id: &str, path: &str) -> Result<File> {
     library_kind(db, uid, id)?;
     db.query_row(
@@ -311,6 +317,21 @@ pub fn file(db: &Connection, uid: &str, id: &str, path: &str) -> Result<File> {
                 bytes: r.get(0)?,
                 is_text: r.get(1)?,
                 media: r.get(2)?,
+            })
+        },
+    )
+    .optional()?
+    .ok_or_else(|| ApiError::new(404, "文件不存在或尚未同步"))
+}
+pub fn file_meta(db: &Connection, uid: &str, id: &str, path: &str) -> Result<FileMeta> {
+    library_kind(db, uid, id)?;
+    db.query_row(
+        "SELECT is_text,media_type FROM files WHERE library_id=? AND path=?",
+        params![id, files::clean_path(path)?],
+        |r| {
+            Ok(FileMeta {
+                is_text: r.get(0)?,
+                media: r.get(1)?,
             })
         },
     )
@@ -395,7 +416,7 @@ pub fn remove_file(db: &Connection, uid: &str, id: &str, input: &Value) -> Resul
     let tx = transaction(db)?;
     // Check the displayed version before deleting either notes or imported code.
     // Reader annotations and personal copies remain recoverable on reimport.
-    file(&tx, uid, id, &path)?;
+    file_meta(&tx, uid, id, &path)?;
     put_inner(&tx, id, &[], &[path], revision)?;
     let result = manifest_inner(&tx, uid, id)?;
     tx.commit()?;
@@ -669,5 +690,200 @@ mod tests {
                 .exists([])
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn file_meta_returns_metadata_and_enforces_scope_and_validation() {
+        let pool = Pool::open(":memory:").unwrap();
+        let db = pool.get();
+        db.execute(
+            "INSERT INTO users VALUES('owner','owner@example.test','unused')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO users VALUES('other','other@example.test','unused')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO libraries VALUES('lib1','owner','Notes','notes',0,'now')",
+            [],
+        )
+        .unwrap();
+        let tx = transaction(&db).unwrap();
+        put_inner(
+            &tx,
+            "lib1",
+            &[
+                ImportedFile {
+                    path: "notes/\u{00e9}.md".into(),
+                    bytes: b"# Hello".to_vec(),
+                },
+                ImportedFile {
+                    path: "assets/pic.png".into(),
+                    bytes: vec![0x89, b'P', b'N', b'G', 0, 1, 2, 3],
+                },
+                ImportedFile {
+                    path: "notes/binary.md".into(),
+                    bytes: vec![0, 1, 2, 3],
+                },
+            ],
+            &[],
+            0,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        let text_meta = file_meta(&db, "owner", "lib1", "notes/e\u{0301}.md").unwrap();
+        assert!(text_meta.is_text);
+        assert_eq!(text_meta.media, "text/plain; charset=utf-8");
+
+        let bin_meta = file_meta(&db, "owner", "lib1", "assets/pic.png").unwrap();
+        assert!(!bin_meta.is_text);
+        assert_eq!(bin_meta.media, "image/png");
+
+        let full = file(&db, "owner", "lib1", "notes/\u{00e9}.md").unwrap();
+        assert_eq!(full.bytes, b"# Hello");
+
+        let missing = file_meta(&db, "owner", "lib1", "notes/missing.md").unwrap_err();
+        assert_eq!(missing.0, 404);
+        assert_eq!(missing.1, "文件不存在或尚未同步");
+
+        let wrong_owner = file_meta(&db, "other", "lib1", "notes/\u{00e9}.md").unwrap_err();
+        assert_eq!(wrong_owner.0, 404);
+        assert_eq!(wrong_owner.1, "找不到这个项目");
+
+        let missing_lib = file_meta(&db, "owner", "no-such-lib", "notes/\u{00e9}.md").unwrap_err();
+        assert_eq!(missing_lib.0, 404);
+        assert_eq!(missing_lib.1, "找不到这个项目");
+
+        let bad_path = file_meta(&db, "owner", "lib1", "../secret.md").unwrap_err();
+        assert_eq!(bad_path.0, 400);
+        assert_eq!(bad_path.1, "文件路径无效");
+
+        let ann_err = crate::reader::put_annotation(
+            &db,
+            "owner",
+            "lib1",
+            "ann-bin",
+            &json!({
+                "path": "assets/pic.png",
+                "line": 1,
+                "snippet": "",
+                "note": "note",
+                "expectedUpdatedAt": null
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(ann_err.0, 400);
+        assert_eq!(ann_err.1, "当前文件不支持文字批注");
+
+        let copy_err = crate::reader::put_copy(
+            &db,
+            "owner",
+            "lib1",
+            &json!({
+                "path": "notes/binary.md",
+                "content": "# edited",
+                "baseHash": digest(b"unused"),
+                "expectedUpdatedAt": null
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(copy_err.0, 400);
+        assert_eq!(copy_err.1, "这份文件不支持编辑");
+    }
+
+    #[test]
+    fn write_paths_do_not_read_file_content_column() {
+        let pool = Pool::open(":memory:").unwrap();
+        let db = pool.get();
+        db.execute(
+            "INSERT INTO users VALUES('owner','owner@example.test','unused')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO libraries VALUES('lib1','owner','Notes','notes',1,'now')",
+            [],
+        )
+        .unwrap();
+        db.execute_batch(
+            "DROP TABLE files;
+             CREATE TABLE files(
+               library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+               path TEXT NOT NULL,
+               hash TEXT NOT NULL,
+               size INTEGER NOT NULL,
+               is_text INTEGER NOT NULL,
+               media_type TEXT NOT NULL,
+               PRIMARY KEY(library_id, path)
+             );",
+        )
+        .unwrap();
+        let hash = digest(b"# Hello");
+        db.execute(
+            "INSERT INTO files VALUES('lib1','doc.md',?,7,1,'text/plain; charset=utf-8')",
+            [&hash],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO files VALUES('lib1','bin.md',?,4,0,'application/octet-stream')",
+            [&hash],
+        )
+        .unwrap();
+
+        // Sanity check: db::file selects `content` and therefore fails without that column.
+        assert!(file(&db, "owner", "lib1", "doc.md").is_err());
+
+        // Metadata lookup and all three write paths must succeed without reading `content`.
+        let meta = file_meta(&db, "owner", "lib1", "doc.md").unwrap();
+        assert!(meta.is_text);
+        assert_eq!(meta.media, "text/plain; charset=utf-8");
+
+        let ann = crate::reader::put_annotation(
+            &db,
+            "owner",
+            "lib1",
+            "ann-1",
+            &json!({
+                "path": "doc.md",
+                "line": 1,
+                "snippet": "Hello",
+                "note": "Metadata only check",
+                "expectedUpdatedAt": null
+            }),
+        )
+        .unwrap();
+        assert_eq!(ann["annotation"]["id"], "ann-1");
+
+        let copy = crate::reader::put_copy(
+            &db,
+            "owner",
+            "lib1",
+            &json!({
+                "path": "doc.md",
+                "content": "# Updated",
+                "baseHash": hash,
+                "expectedUpdatedAt": null
+            }),
+        )
+        .unwrap();
+        assert_eq!(copy["copy"]["path"], "doc.md");
+
+        let removed = remove_file(
+            &db,
+            "owner",
+            "lib1",
+            &json!({
+                "path": "doc.md",
+                "baseRevision": 1
+            }),
+        )
+        .unwrap();
+        assert_eq!(removed["library"]["revision"], 2);
+        assert_eq!(removed["files"].as_array().unwrap().len(), 1);
+        assert_eq!(removed["files"][0]["path"], "bin.md");
     }
 }

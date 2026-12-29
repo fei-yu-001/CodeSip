@@ -98,7 +98,7 @@ export class AnnotationStore {
         if (input.expectedUpdatedAt !== previous.updated_at) throw conflict();
       } else {
         if (input.expectedUpdatedAt !== null) throw conflict();
-        const file = this.store.file(userId, libraryId, filename);
+        const file = this.store.fileMeta(userId, libraryId, filename);
         if (!file.is_text) throw new ApiError(400, '当前文件不支持文字批注');
         const fileCount = db
           .prepare(
