@@ -4,6 +4,7 @@ import QiqiCreateNotePreview from './QiqiCreateNotePreview';
 import QiqiAnnotationPreview from './QiqiAnnotationPreview';
 import QiqiSummaryPreview from './QiqiSummaryPreview';
 import QiqiContextPicker from './QiqiContextPicker';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '../../shared/ui';
 import {
   lazy,
   Suspense,
@@ -282,24 +283,6 @@ export default function QiqiPanel({
     setAttachMenuOpen(false);
     setShowHistory(false);
   }, [open]);
-  useEffect(() => {
-    if (!attachMenuOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!attachShellRef.current?.contains(event.target as Node)) setAttachMenuOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        setAttachMenuOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [attachMenuOpen]);
   useEffect(() => {
     const closeHandler = () => {
       setOpen(false);
@@ -971,50 +954,44 @@ export default function QiqiPanel({
                       notify={inform}
                     />
                   )}
-                  <div className="qiqi-composer-shell" ref={attachShellRef}>
-                    {attachMenuOpen && (
-                      <div className="qiqi-attach-menu" role="menu" aria-label="附加内容或阅读范围">
-                        <button
-                          type="button"
-                          role="menuitem"
+                  <Menu
+                    open={attachMenuOpen}
+                    onOpenChange={setAttachMenuOpen}
+                    containerRef={attachShellRef}
+                  >
+                    <div className="qiqi-composer-shell" ref={attachShellRef}>
+                      <MenuContent className="qiqi-attach-menu" aria-label="附加内容或阅读范围">
+                        <MenuItem
                           disabled={running || pendingImages.length >= 3}
                           onClick={() => {
-                            setAttachMenuOpen(false);
                             imageInputRef.current?.click();
                           }}
                         >
                           <ImagePlus size={16} aria-hidden="true" />
                           <span>添加图片</span>
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
+                        </MenuItem>
+                        <MenuItem
                           disabled={running}
                           onClick={() => {
-                            setAttachMenuOpen(false);
                             setPickerOpen(true);
                           }}
                         >
                           <FolderSearch size={16} aria-hidden="true" />
                           <span>选择文件 / 文件夹</span>
-                        </button>
+                        </MenuItem>
                         {reading && !context && (
-                          <button
-                            type="button"
-                            role="menuitem"
+                          <MenuItem
                             disabled={running}
                             onClick={() => {
-                              setAttachMenuOpen(false);
                               const live = currentQiqiReadingContext(userId);
                               if (live) setContext(live);
                             }}
                           >
                             <FileText size={16} aria-hidden="true" />
                             <span>关联当前文件</span>
-                          </button>
+                          </MenuItem>
                         )}
-                      </div>
-                    )}
+                      </MenuContent>
                     <form className="qiqi-composer" onSubmit={submit}>
                       {notice && <p role="status">{notice}</p>}
                       {storageError && <p role="status">{storageError}</p>}
@@ -1081,18 +1058,14 @@ export default function QiqiPanel({
                         }}
                       />
                       <div className="qiqi-input-box">
-                        <button
-                          type="button"
+                        <MenuTrigger
                           className={`qiqi-image-btn${attachMenuOpen ? ' open' : ''}`}
                           aria-label="添加附件或范围"
-                          aria-haspopup="menu"
-                          aria-expanded={attachMenuOpen}
                           title="添加图片或选择范围"
                           disabled={running}
-                          onClick={() => setAttachMenuOpen((prev) => !prev)}
                         >
                           <Plus size={20} strokeWidth={2} aria-hidden="true" />
-                        </button>
+                        </MenuTrigger>
                         <textarea
                           ref={inputRef}
                           aria-label="给阅读助手的消息"
@@ -1134,7 +1107,8 @@ export default function QiqiPanel({
                         )}
                       </div>
                     </form>
-                  </div>
+                    </div>
+                  </Menu>
                 </>
               )}
             </section>

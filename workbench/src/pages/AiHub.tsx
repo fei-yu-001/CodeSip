@@ -10,6 +10,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { profiles } from '../demo';
+import { ProgressBar } from '../../../shared/ui';
 
 function UsageRing({ percent }: { percent: number }) {
   const radius = 26;
@@ -112,9 +113,11 @@ export default function AiHub() {
                   </dd>
                 </div>
               </dl>
-              <div className="usage-bar" aria-label={`用量 ${percent}%`}>
-                <span style={{ width: `${percent}%` }} />
-              </div>
+              <ProgressBar
+                className="usage-bar"
+                value={percent}
+                aria-label={`用量 ${percent}%`}
+              />
             </article>
           );
         })}

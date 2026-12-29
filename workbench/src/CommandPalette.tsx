@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CornerDownLeft, Search, X, type LucideIcon } from 'lucide-react';
+import { useCombobox } from '../../shared/ui';
 
 export interface CommandItem {
   id: string;
@@ -39,27 +40,28 @@ export default function CommandPalette({ open, items, onClose }: Props) {
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-      if (event.key === 'ArrowDown') {
+      if (event.key === 'Escape') {
         event.preventDefault();
-        setActive((value) => Math.min(filtered.length - 1, value + 1));
-      }
-      if (event.key === 'ArrowUp') {
-        event.preventDefault();
-        setActive((value) => Math.max(0, value - 1));
-      }
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        const item = filtered[active];
-        if (item) {
-          item.run();
-          onClose();
-        }
+        onClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, filtered, active, onClose]);
+  }, [open, onClose]);
+
+  const combobox = useCombobox({
+    items: filtered,
+    open,
+    onOpenChange: (nextOpen) => {
+      if (!nextOpen) onClose();
+    },
+    activeIndex: filtered.length > 0 ? Math.min(active, filtered.length - 1) : -1,
+    onActiveIndexChange: setActive,
+    onSelect: (item) => {
+      item.run();
+      onClose();
+    },
+  });
 
   if (!open) return null;
 
@@ -68,45 +70,43 @@ export default function CommandPalette({ open, items, onClose }: Props) {
       <button className="palette-backdrop" onClick={onClose} aria-label="关闭命令面板" />
       <div className="palette-panel">
         <header className="palette-input">
-          <Search size={17} />
+          <Search size={17} aria-hidden="true" />
           <input
             ref={inputRef}
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActive(0);
-            }}
-            placeholder="搜索页面或执行操作"
-            aria-label="搜索页面或执行操作"
+            {...combobox.getInputProps({
+              value: query,
+              onChange: (event) => {
+                setQuery(event.target.value);
+                setActive(0);
+              },
+              placeholder: '搜索页面或执行操作',
+              'aria-label': '搜索页面或执行操作',
+            })}
           />
-          <button className="palette-close" onClick={onClose} aria-label="关闭">
-            <X size={15} />
+          <button type="button" className="palette-close" onClick={onClose} aria-label="关闭">
+            <X size={15} aria-hidden="true" />
           </button>
         </header>
-        <div className="palette-list" role="listbox">
+        <div {...combobox.getListboxProps({ className: 'palette-list', 'aria-label': '命令列表' })}>
           {filtered.length === 0 && <p className="palette-empty">没有匹配的页面或操作</p>}
           {filtered.map((item, index) => {
             const Icon = item.icon;
+            const isActive = index === active;
             return (
               <button
                 key={item.id}
-                className={`palette-item ${index === active ? 'active' : ''}`}
-                onMouseEnter={() => setActive(index)}
-                onClick={() => {
-                  item.run();
-                  onClose();
-                }}
-                role="option"
-                aria-selected={index === active}
+                {...combobox.getOptionProps(item, index, {
+                  className: `palette-item ${isActive ? 'active' : ''}`,
+                })}
               >
                 <span className="palette-icon">
-                  <Icon size={16} />
+                  <Icon size={16} aria-hidden="true" />
                 </span>
                 <span className="palette-copy">
                   <strong>{item.label}</strong>
                   <span>{item.hint}</span>
                 </span>
-                {index === active && <CornerDownLeft size={14} />}
+                {isActive && <CornerDownLeft size={14} aria-hidden="true" />}
               </button>
             );
           })}
