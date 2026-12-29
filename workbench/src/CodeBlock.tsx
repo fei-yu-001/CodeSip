@@ -1,5 +1,6 @@
 import { useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import { Check, Copy, WrapText } from 'lucide-react';
+import { useLiveAnnouncer } from '../../shared/ui/LiveAnnouncer';
 
 function textOf(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
@@ -12,6 +13,7 @@ function textOf(node: ReactNode): string {
 }
 
 export default function CodeBlock({ children, ...rest }: ComponentPropsWithoutRef<'pre'>) {
+  const { announce } = useLiveAnnouncer();
   const [copied, setCopied] = useState(false);
   const [wrap, setWrap] = useState(false);
   const child = Array.isArray(children) ? children[0] : children;
@@ -26,6 +28,7 @@ export default function CodeBlock({ children, ...rest }: ComponentPropsWithoutRe
     try {
       await navigator.clipboard.writeText(source);
       setCopied(true);
+      announce('代码已复制', 'polite');
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
       setCopied(false);

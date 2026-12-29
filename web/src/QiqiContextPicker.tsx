@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -16,6 +16,7 @@ import type { LibraryListing } from './data/libraryCatalog';
 import { cached } from './data/localCache';
 import { cachedLibraries, manifestKey } from './data/libraryRepository';
 import type { QiqiContext } from './qiqiChat';
+import { useLiveAnnouncer } from '../../shared/ui/LiveAnnouncer';
 
 const NOTE_EXT_RE = /\.(md|mdown|markdown|markdn)$/i;
 
@@ -40,11 +41,13 @@ export default function QiqiContextPicker({
   onSelect,
   close,
 }: Props) {
+  const { announce } = useLiveAnnouncer();
   const [libraries, setLibraries] = useState<LibraryListing[]>([]);
   const [selectedLibId, setSelectedLibId] = useState<string>(preferredLibraryId || '');
   const [manifest, setManifest] = useState<Manifest>();
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const announcedStatusRef = useRef('');
 
   useEffect(() => {
     let active = true;
@@ -122,6 +125,29 @@ export default function QiqiContextPicker({
       ).slice(0, 120),
     [textFiles, needle],
   );
+
+  const isLoadingLibraries = loading && !libraries.length;
+  const isNoCachedLibraries = !loading && !activeLib;
+  const isNoMatches =
+    !loading &&
+    !!activeLib &&
+    !showLibraryCard &&
+    visibleFolders.length === 0 &&
+    visibleFiles.length === 0;
+
+  useEffect(() => {
+    const nextStatus = isLoadingLibraries
+      ? '正在读取本地资料库…'
+      : isNoCachedLibraries
+        ? '暂无已缓存的本地资料库，请先在首页打开一次。'
+        : isNoMatches
+          ? '没有匹配的文件或文件夹'
+          : '';
+    if (nextStatus && nextStatus !== announcedStatusRef.current) {
+      announce(nextStatus, 'polite');
+    }
+    announcedStatusRef.current = nextStatus;
+  }, [isLoadingLibraries, isNoCachedLibraries, isNoMatches, announce]);
 
   const isLibrarySelected =
     !!activeLib &&

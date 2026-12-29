@@ -120,6 +120,7 @@ import {
   readProjectRoute,
   ProjectManifestMismatchError,
 } from './projectNavigation';
+import { LiveAnnouncerProvider, useLiveAnnouncer } from '../../shared/ui/LiveAnnouncer';
 
 const FileGraph = lazy(() => import('./FileGraph'));
 const ImportDialog = storeEdition ? null : lazy(() => import('./ImportDialog'));
@@ -130,7 +131,8 @@ const LanSyncDialog = storeEdition ? null : lazy(() => import('./LanSyncDialog')
 
 type DeleteTarget = { library: Library; file?: FileEntry };
 const readRoute = () => readProjectRoute(location.hash);
-export default function App() {
+function AppContent() {
+  const { announce } = useLiveAnnouncer();
   const update = useSyncExternalStore(subscribeUpdates, getUpdateState);
   const [showGraph, setShowGraph] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -815,12 +817,18 @@ export default function App() {
             });
           if (matches.length >= 60) break;
         }
-        if (seq === searchSeq.current) setResults(matches);
+        if (seq === searchSeq.current) {
+          setResults(matches);
+          if (matches.length === 0) announce('没有找到匹配内容。', 'polite');
+        }
       } else {
         const data = await api<{ results: SearchResult[] }>(
           `/libraries/${route.id}/search?q=${encodeURIComponent(query)}`,
         );
-        if (seq === searchSeq.current) setResults(data.results);
+        if (seq === searchSeq.current) {
+          setResults(data.results);
+          if (data.results.length === 0) announce('没有找到匹配内容。', 'polite');
+        }
       }
     } catch (e) {
       handleError(e);
@@ -945,7 +953,7 @@ export default function App() {
   });
   if (boot || update.startup) return <StartupView />;
   const toast = message ? (
-    <div className="toast" role="status">
+    <div className="toast" role={!storeEdition && cloudLogin ? undefined : 'status'}>
       <span>{message}</span>
       <button aria-label="关闭提示" onClick={() => setMessage('')}>
         <X size={16} />
@@ -2117,5 +2125,13 @@ export default function App() {
       )}
       {toast}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <LiveAnnouncerProvider>
+      <AppContent />
+    </LiveAnnouncerProvider>
   );
 }

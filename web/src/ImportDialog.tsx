@@ -7,6 +7,7 @@ import { sessionSignal } from './data/session';
 import { nativeFiles } from './mobile/nativeFiles';
 import { formatBytes } from './format';
 import Modal from './Modal';
+import { FormField } from '../../shared/ui/FormField';
 import './import-dialog.css';
 
 export interface ImportRequest {
@@ -181,28 +182,32 @@ export default function ImportDialog({
     >
       <form onSubmit={submit} className="import-dialog">
         <fieldset disabled={busy || done}>
-          <label className="field">
-            导入到
-            <select
-              aria-label="导入目标"
-              value={target}
-              onChange={(event) => {
-                setTarget(event.target.value);
-                setDirectory('');
-              }}
-            >
-              <option value="auto">匹配同名项目</option>
-              {candidates.map((library) => (
-                <option key={library.id} value={library.id}>
-                  {library.name} · {library.fileCount} 个文件
-                </option>
-              ))}
-              <option value="new">新建项目</option>
-            </select>
-          </label>
-          {ambiguous ? (
-            <p role="alert">存在多个同名项目，请选择要更新的项目。</p>
-          ) : selected ? (
+          <FormField
+            label="导入到"
+            className="field"
+            error={ambiguous ? '存在多个同名项目，请选择要更新的项目。' : ''}
+          >
+            {(controlProps) => (
+              <select
+                {...controlProps}
+                aria-label="导入目标"
+                value={target}
+                onChange={(event) => {
+                  setTarget(event.target.value);
+                  setDirectory('');
+                }}
+              >
+                <option value="auto">匹配同名项目</option>
+                {candidates.map((library) => (
+                  <option key={library.id} value={library.id}>
+                    {library.name} · {library.fileCount} 个文件
+                  </option>
+                ))}
+                <option value="new">新建项目</option>
+              </select>
+            )}
+          </FormField>
+          {ambiguous ? null : selected ? (
             <p className="modal-intro">
               导入「{selected.name}」。仅新增或更新同名笔记及文件，其他文件、批注和编辑版保留。
             </p>
@@ -210,60 +215,76 @@ export default function ImportDialog({
             <p className="form-hint">选择已有项目；需要独立资料库时，请选择“新建项目”。</p>
           ) : null}
           {(selected || target === 'new') && (
-            <label className="field">
-              导入文件夹
-              <input
-                aria-label="导入文件夹"
-                value={directory}
-                list={listId}
-                maxLength={700}
-                placeholder="根目录（留空），或输入如 学习/英语"
-                onChange={(event) => setDirectory(event.target.value)}
-              />
-              <datalist id={listId}>
-                {folders.map((folder) => (
-                  <option key={folder} value={folder} />
-                ))}
-              </datalist>
-              <span className="form-hint">
-                可以选择已有目录或输入新目录；ZIP 内的文件结构会保留。
-              </span>
-            </label>
+            <FormField
+              label="导入文件夹"
+              className="field"
+              hint="可以选择已有目录或输入新目录；ZIP 内的文件结构会保留。"
+            >
+              {(controlProps) => (
+                <>
+                  <input
+                    {...controlProps}
+                    aria-label="导入文件夹"
+                    value={directory}
+                    list={listId}
+                    maxLength={700}
+                    placeholder="根目录（留空），或输入如 学习/英语"
+                    onChange={(event) => setDirectory(event.target.value)}
+                  />
+                  <datalist id={listId}>
+                    {folders.map((folder) => (
+                      <option key={folder} value={folder} />
+                    ))}
+                  </datalist>
+                </>
+              )}
+            </FormField>
           )}
           {target === 'new' && (
-            <label className="field">
-              名称
-              <input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="留空则使用文件名"
-                maxLength={100}
-              />
-            </label>
+            <FormField label="名称" className="field">
+              {(controlProps) => (
+                <input
+                  {...controlProps}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="留空则使用文件名"
+                  maxLength={100}
+                />
+              )}
+            </FormField>
           )}
-          <label
-            className="dropzone"
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-              event.preventDefault();
-              if (busy) return;
-              if (event.dataTransfer.files.length > 1) {
-                setError('多份文件请先打包为 ZIP，再导入指定目录');
-                return;
-              }
-              if (event.dataTransfer.files[0]) setFile(event.dataTransfer.files[0]);
-            }}
+          <FormField
+            hint="文本最多 2 MB（UTF-8）；ZIP 最多 24 MB、解压后 256 MB / 4000 个文件。自动略过配置和依赖目录。"
+            error={error}
           >
-            <UploadCloud size={30} />
-            <strong>{file ? file.name : '选择或拖入文档 / ZIP 文件'}</strong>
-            <span>{file ? formatBytes(file.size) : '支持 Markdown、TXT、ZIP'}</span>
-            <input
-              aria-label="选择 ZIP 文件或 Markdown 文件"
-              type="file"
-              accept=".md,.mdown,.markdown,.markdn,.txt,.zip,text/markdown,text/plain,application/zip,application/x-zip-compressed"
-              onChange={(event) => setFile(event.target.files?.[0] || null)}
-            />
-          </label>
+            {(controlProps) => (
+              <label
+                htmlFor={controlProps.id}
+                className="dropzone"
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  if (busy) return;
+                  if (event.dataTransfer.files.length > 1) {
+                    setError('多份文件请先打包为 ZIP，再导入指定目录');
+                    return;
+                  }
+                  if (event.dataTransfer.files[0]) setFile(event.dataTransfer.files[0]);
+                }}
+              >
+                <UploadCloud size={30} />
+                <strong>{file ? file.name : '选择或拖入文档 / ZIP 文件'}</strong>
+                <span>{file ? formatBytes(file.size) : '支持 Markdown、TXT、ZIP'}</span>
+                <input
+                  {...controlProps}
+                  aria-label="选择 ZIP 文件或 Markdown 文件"
+                  type="file"
+                  accept=".md,.mdown,.markdown,.markdn,.txt,.zip,text/markdown,text/plain,application/zip,application/x-zip-compressed"
+                  onChange={(event) => setFile(event.target.files?.[0] || null)}
+                />
+              </label>
+            )}
+          </FormField>
           {preview && preview.conflicts.length > 0 && (
             <section className="import-conflicts" aria-label="同名文件预览">
               <p>
@@ -274,25 +295,22 @@ export default function ImportDialog({
                   <li key={path}>{path}</li>
                 ))}
               </ul>
-              <label className="field">
-                同名文件
-                <select
-                  aria-label="同名文件处理"
-                  value={policy}
-                  onChange={(event) => setPolicy(event.target.value as typeof policy)}
-                >
-                  <option value="ask">请选择处理方式</option>
-                  <option value="skip">跳过同名文件</option>
-                  <option value="overwrite">覆盖同名文件</option>
-                </select>
-              </label>
+              <FormField label="同名文件" className="field">
+                {(controlProps) => (
+                  <select
+                    {...controlProps}
+                    aria-label="同名文件处理"
+                    value={policy}
+                    onChange={(event) => setPolicy(event.target.value as typeof policy)}
+                  >
+                    <option value="ask">请选择处理方式</option>
+                    <option value="skip">跳过同名文件</option>
+                    <option value="overwrite">覆盖同名文件</option>
+                  </select>
+                )}
+              </FormField>
             </section>
           )}
-          <p className="form-hint">
-            文本最多 2 MB（UTF-8）；ZIP 最多 24 MB、解压后 256 MB / 4000
-            个文件。自动略过配置和依赖目录。
-          </p>
-          {error && <p role="alert">{error}</p>}
           <button
             className="button primary wide"
             disabled={!allowed || (!!preview?.conflicts.length && policy === 'ask')}

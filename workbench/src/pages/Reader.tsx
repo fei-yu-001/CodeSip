@@ -7,6 +7,7 @@ import CodeBlock from '../CodeBlock';
 import { DEMO_PASSPHRASE, type DemoVault } from '../demoVault';
 import type { NoteBenchmark } from '../demo';
 import type { Vault } from '../vault';
+import { FormField } from '../../../shared/ui/FormField';
 
 export interface DecryptedNote {
   id: string;
@@ -62,26 +63,32 @@ function UnlockScreen({ disabled, busy, error, onUnlock }: UnlockProps) {
             onUnlock(passphrase);
           }}
         >
-          <label className="field-label" htmlFor="vault-passphrase">
-            主口令
-          </label>
-          <div className="input-shell">
-            <KeyRound size={15} />
-            <input
-              id="vault-passphrase"
-              type="password"
-              value={passphrase}
-              onChange={(event) => setPassphrase(event.target.value)}
-              placeholder={`输入主口令（演示口令：${DEMO_PASSPHRASE}）`}
-              aria-label="主口令"
-              disabled={disabled || busy}
-            />
-          </div>
+          <FormField
+            id="vault-passphrase"
+            label="主口令"
+            className="form-field"
+            labelClassName="field-label"
+            error={error}
+            errorClassName="form-error"
+          >
+            {(controlProps) => (
+              <div className="input-shell">
+                <KeyRound size={15} />
+                <input
+                  {...controlProps}
+                  type="password"
+                  value={passphrase}
+                  onChange={(event) => setPassphrase(event.target.value)}
+                  placeholder={`输入主口令（演示口令：${DEMO_PASSPHRASE}）`}
+                  disabled={disabled || busy}
+                />
+              </div>
+            )}
+          </FormField>
           <button className="primary-button wide" type="submit" disabled={disabled || busy}>
             {busy ? '正在解封…' : '解锁并阅读'}
           </button>
         </form>
-        {error && <p className="form-error">{error}</p>}
         <span className="metric-hint">15 分钟无操作自动锁定 · 锁定立即清零内存密钥</span>
       </section>
       <section className="panel unlock-aside">
