@@ -65,7 +65,7 @@ final class AssetPolicy {
   }
 
   static String sandboxCsp() {
-    return "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; "
+    return "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; "
         + "base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
   }
 

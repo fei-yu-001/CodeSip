@@ -458,8 +458,12 @@ input[type="range"] {
     }
   }
 
+  function isIsolatedEmbeddedFrame() {
+    return window.origin === 'null' && window.parent !== window;
+  }
+
   function sendHeight() {
-    if (!widgetId) return;
+    if (!widgetId || !isIsolatedEmbeddedFrame()) return;
     var h = Math.ceil(Math.max(document.documentElement.scrollHeight, document.body.scrollHeight));
     if (h > 0 && Math.abs(h - lastHeight) > 1) {
       lastHeight = h;
@@ -509,6 +513,7 @@ input[type="range"] {
   }
 
   origAdd.call(window, 'message', function(event) {
+    if (!isIsolatedEmbeddedFrame() || event.source !== window.parent) return;
     var data = event.data;
     if (!data || typeof data !== 'object') return;
     if (data.type === 'codesip-widget-palette') {
@@ -521,6 +526,7 @@ input[type="range"] {
   });
 
   origAdd.call(window, 'DOMContentLoaded', function() {
+    if (!isIsolatedEmbeddedFrame()) return;
     parent.postMessage({ type: 'codesip-widget-ready' }, '*');
   });
 })();

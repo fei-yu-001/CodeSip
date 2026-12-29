@@ -186,7 +186,11 @@ pub async fn handler(
     } else if widget_sandbox {
         h.insert(
             "content-security-policy",
-            HeaderValue::from_static("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"),
+            HeaderValue::from_static("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"),
+        );
+        h.insert(
+            "cross-origin-opener-policy",
+            HeaderValue::from_static("same-origin"),
         );
     } else {
         // User-configured model APIs are called by the client. This policy must
@@ -797,5 +801,31 @@ mod cors_tests {
         let workbench_policy = page_csp("dist/workbench");
         assert!(workbench_policy.contains("script-src 'self' 'wasm-unsafe-eval';"));
         assert!(!workbench_policy.contains("'unsafe-eval';"));
+    }
+
+    #[tokio::test]
+    async fn widget_sandbox_enforces_csp_sandbox_and_coop() {
+        let dir = std::env::temp_dir().join(format!("codesip-widget-sandbox-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("widget-sandbox.html"), "<!doctype html><html></html>").unwrap();
+
+        let mut test_state = state();
+        test_state.static_dir = dir.to_string_lossy().into_owned();
+        let req = Request::builder()
+            .uri("/widget-sandbox.html")
+            .body(Body::empty())
+            .unwrap();
+        let peer: SocketAddr = "127.0.0.1:12345".parse().unwrap();
+        let response = handler(AxumState(Arc::new(test_state)), ConnectInfo(peer), req).await;
+
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(response.status(), StatusCode::OK);
+        let csp = header(response.headers(), "content-security-policy");
+        assert!(csp.contains("sandbox allow-scripts"), "unexpected CSP: {csp}");
+        assert_eq!(
+            header(response.headers(), "cross-origin-opener-policy"),
+            "same-origin"
+        );
+        assert_eq!(header(response.headers(), "x-frame-options"), "SAMEORIGIN");
     }
 }

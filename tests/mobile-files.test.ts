@@ -509,6 +509,7 @@ test('packaged local reader serves only bundled assets and denies network and pa
   const sandboxPolicy = sandboxEntry.headers.find(
     (h: { headerKey: string }) => h.headerKey === 'Content-Security-Policy',
   ).headerValue;
+  assert.match(sandboxPolicy, /sandbox allow-scripts/);
   assert.match(sandboxPolicy, /default-src 'none'/);
   assert.match(sandboxPolicy, /script-src 'unsafe-inline'/);
   assert.match(sandboxPolicy, /frame-ancestors 'self'/);
