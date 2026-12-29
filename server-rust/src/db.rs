@@ -132,7 +132,11 @@ pub fn initialize(db: &Connection) -> Result<()> {
             .join(",");
         tx.execute_batch(&format!("CREATE TABLE {name}_account_migration ({def}); INSERT INTO {name}_account_migration ({fields}) SELECT {fields} FROM {name}; DROP TABLE {name}; ALTER TABLE {name}_account_migration RENAME TO {name};"))?;
     }
-    tx.execute_batch("CREATE INDEX IF NOT EXISTS idx_server_notes_user ON server_notes(user_id)")?;
+    tx.execute_batch(
+        "DROP INDEX IF EXISTS files_library_size_path; \
+         CREATE INDEX IF NOT EXISTS files_library_manifest ON files(library_id,path,hash,size,is_text,media_type); \
+         CREATE INDEX IF NOT EXISTS idx_server_notes_user ON server_notes(user_id);",
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -490,11 +494,14 @@ mod tests {
 
     #[test]
     fn initialize_adds_covering_index_to_an_existing_database() {
-        let index_sql =
-            "CREATE INDEX IF NOT EXISTS files_library_size_path ON files(library_id,size,path);";
+        let index_sql = "CREATE INDEX IF NOT EXISTS files_library_manifest ON files(library_id,path,hash,size,is_text,media_type);";
         let schema = include_str!("schema.sql").replace(&format!("      {index_sql}\n"), "");
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(&schema).unwrap();
+        db.execute_batch(
+            "CREATE INDEX IF NOT EXISTS files_library_size_path ON files(library_id,size,path);",
+        )
+        .unwrap();
         db.execute(
             "INSERT INTO users VALUES('owner','owner@example.test','unused')",
             [],
@@ -511,7 +518,13 @@ mod tests {
         )
         .unwrap();
         assert!(
-            !db.prepare("SELECT 1 FROM sqlite_master WHERE name='files_library_size_path'")
+            db.prepare("SELECT 1 FROM sqlite_master WHERE name='files_library_size_path'")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        );
+        assert!(
+            !db.prepare("SELECT 1 FROM sqlite_master WHERE name='files_library_manifest'")
                 .unwrap()
                 .exists([])
                 .unwrap()
@@ -520,7 +533,13 @@ mod tests {
         initialize(&db).unwrap();
         initialize(&db).unwrap();
         assert!(
-            db.prepare("SELECT 1 FROM sqlite_master WHERE name='files_library_size_path'")
+            !db.prepare("SELECT 1 FROM sqlite_master WHERE name='files_library_size_path'")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        );
+        assert!(
+            db.prepare("SELECT 1 FROM sqlite_master WHERE name='files_library_manifest'")
                 .unwrap()
                 .exists([])
                 .unwrap()
@@ -533,6 +552,81 @@ mod tests {
             )
             .unwrap();
         assert_eq!(content, b"x");
+    }
+
+    #[test]
+    fn manifest_and_library_queries_use_manifest_covering_index() {
+        let pool = Pool::open(":memory:").unwrap();
+        let db = pool.get();
+        let explain = |sql: &str, p: &[&dyn rusqlite::ToSql]| -> Vec<String> {
+            db.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap()
+                .query_map(p, |row| row.get::<_, String>(3))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+        };
+
+        let manifest_plan = explain(
+            "SELECT path,hash,size,is_text,media_type FROM files WHERE library_id=? ORDER BY path",
+            params!["library"],
+        );
+        assert!(
+            manifest_plan.iter().any(|detail| detail.contains(
+                "SEARCH files USING COVERING INDEX files_library_manifest (library_id=?)"
+            )),
+            "unexpected manifest plan: {manifest_plan:?}"
+        );
+        assert!(
+            !manifest_plan
+                .iter()
+                .any(|detail| detail.contains("USE TEMP B-TREE")),
+            "manifest query should not require a temporary sort: {manifest_plan:?}"
+        );
+
+        let list_libraries_plan = explain(
+            &format!("{LIB_SELECT} WHERE l.user_id=? GROUP BY l.id ORDER BY l.updated_at DESC"),
+            params!["owner"],
+        );
+        assert!(
+            list_libraries_plan
+                .iter()
+                .any(|detail| detail.contains("COVERING INDEX files_library_manifest")),
+            "unexpected list libraries plan: {list_libraries_plan:?}"
+        );
+
+        let single_library_plan = explain(
+            &format!("{LIB_SELECT} WHERE l.user_id=? AND l.id=? GROUP BY l.id"),
+            params!["owner", "library"],
+        );
+        assert!(
+            single_library_plan
+                .iter()
+                .any(|detail| detail.contains("COVERING INDEX files_library_manifest")),
+            "unexpected single library plan: {single_library_plan:?}"
+        );
+
+        let library_quota_plan = explain(
+            "SELECT count(*),coalesce(sum(size),0) FROM files WHERE library_id=?",
+            params!["library"],
+        );
+        assert!(
+            library_quota_plan
+                .iter()
+                .any(|detail| detail.contains("COVERING INDEX files_library_manifest")),
+            "unexpected library quota plan: {library_quota_plan:?}"
+        );
+
+        let account_quota_plan = explain(
+            "SELECT coalesce(sum(f.size),0) FROM files f JOIN libraries l ON f.library_id=l.id WHERE l.user_id=(SELECT user_id FROM libraries WHERE id=?)",
+            params!["library"],
+        );
+        assert!(
+            account_quota_plan
+                .iter()
+                .any(|detail| detail.contains("COVERING INDEX files_library_manifest")),
+            "unexpected account quota plan: {account_quota_plan:?}"
+        );
     }
 
     #[test]
