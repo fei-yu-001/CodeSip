@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { FileEntry, Manifest } from '../../shared/types';
+import { Tab, TabList, TabPanel, Tabs } from '../../shared/ui';
 import type { LibraryListing } from './data/libraryCatalog';
 import { cached } from './data/localCache';
 import { cachedLibraries, manifestKey } from './data/libraryRepository';
@@ -223,118 +224,123 @@ export default function QiqiContextPicker({
         )}
       </div>
 
-      {libraries.length > 0 && (
-        <div className="qiqi-picker-libs" role="tablist" aria-label="资料库列表">
-          {libraries.map((lib) => (
-            <button
-              key={lib.id}
-              type="button"
-              role="tab"
-              aria-selected={lib.id === selectedLibId}
-              className={`qiqi-picker-lib-pill${lib.id === selectedLibId ? ' active' : ''}`}
-              onClick={() => setSelectedLibId(lib.id)}
-            >
-              {lib.kind === 'code' ? (
-                <Code2 size={13} aria-hidden="true" />
-              ) : (
-                <BookOpen size={13} aria-hidden="true" />
-              )}
-              <span>{lib.name}</span>
-            </button>
-          ))}
+      {libraries.length > 0 ? (
+        <Tabs value={selectedLibId} onValueChange={setSelectedLibId}>
+          <TabList className="qiqi-picker-libs" aria-label="资料库列表">
+            {libraries.map((lib) => (
+              <Tab
+                key={lib.id}
+                value={lib.id}
+                className={`qiqi-picker-lib-pill${lib.id === selectedLibId ? ' active' : ''}`}
+              >
+                {lib.kind === 'code' ? (
+                  <Code2 size={13} aria-hidden="true" />
+                ) : (
+                  <BookOpen size={13} aria-hidden="true" />
+                )}
+                <span>{lib.name}</span>
+              </Tab>
+            ))}
+          </TabList>
+
+          <TabPanel value={selectedLibId} className="qiqi-picker-list">
+            {!activeLib ? (
+              <p className="qiqi-picker-empty">暂无已缓存的本地资料库，请先在首页打开一次。</p>
+            ) : (
+              <>
+                {showLibraryCard && (
+                  <button
+                    type="button"
+                    className={`qiqi-picker-row qiqi-picker-library-card${isLibrarySelected ? ' is-selected' : ''}`}
+                    onClick={selectLibrary}
+                  >
+                    <span className="qiqi-picker-icon is-library" aria-hidden="true">
+                      <Library size={16} />
+                    </span>
+                    <span className="qiqi-picker-meta">
+                      <span className="qiqi-picker-name">{activeLib.name}</span>
+                    </span>
+                    <span className="qiqi-picker-count">{textFiles.length}</span>
+                    {isLibrarySelected ? (
+                      <Check size={16} className="qiqi-picker-check" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight size={15} className="qiqi-picker-arrow" aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+
+                {visibleFolders.length > 0 && (
+                  <div className="qiqi-picker-section">
+                    {visibleFolders.map(([folder, count]) => {
+                      const selected = isFolderSelected(folder);
+                      return (
+                        <button
+                          key={`dir:${folder}`}
+                          type="button"
+                          className={`qiqi-picker-row${selected ? ' is-selected' : ''}`}
+                          onClick={() => selectFolder(folder)}
+                        >
+                          <span className="qiqi-picker-icon is-folder" aria-hidden="true">
+                            <Folder size={15} />
+                          </span>
+                          <span className="qiqi-picker-meta">
+                            <span className="qiqi-picker-name">{folder}/</span>
+                          </span>
+                          <span className="qiqi-picker-count">{count}</span>
+                          {selected && (
+                            <Check size={15} className="qiqi-picker-check" aria-hidden="true" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {visibleFiles.length > 0 && (
+                  <div className="qiqi-picker-section">
+                    {visibleFiles.map((entry) => {
+                      const selected = isFileSelected(entry.path);
+                      const { name, dir } = splitPath(entry.path);
+                      const isNote = NOTE_EXT_RE.test(entry.path);
+                      return (
+                        <button
+                          key={`file:${entry.path}`}
+                          type="button"
+                          className={`qiqi-picker-row${selected ? ' is-selected' : ''}`}
+                          onClick={() => selectFile(entry)}
+                        >
+                          <span className="qiqi-picker-icon is-file" aria-hidden="true">
+                            {isNote ? <FileText size={15} /> : <FileCode2 size={15} />}
+                          </span>
+                          <span className="qiqi-picker-meta">
+                            <span className="qiqi-picker-name">{name}</span>
+                            {dir && <span className="qiqi-picker-sub">{dir}</span>}
+                          </span>
+                          {selected && (
+                            <Check size={15} className="qiqi-picker-check" aria-hidden="true" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {!showLibraryCard && visibleFolders.length === 0 && visibleFiles.length === 0 && (
+                  <p className="qiqi-picker-empty">没有匹配的文件或文件夹</p>
+                )}
+              </>
+            )}
+          </TabPanel>
+        </Tabs>
+      ) : (
+        <div className="qiqi-picker-list">
+          {loading ? (
+            <p className="qiqi-picker-empty">正在读取本地资料库…</p>
+          ) : (
+            <p className="qiqi-picker-empty">暂无已缓存的本地资料库，请先在首页打开一次。</p>
+          )}
         </div>
       )}
-
-      <div className="qiqi-picker-list">
-        {loading && !libraries.length ? (
-          <p className="qiqi-picker-empty">正在读取本地资料库…</p>
-        ) : !activeLib ? (
-          <p className="qiqi-picker-empty">暂无已缓存的本地资料库，请先在首页打开一次。</p>
-        ) : (
-          <>
-            {showLibraryCard && (
-              <button
-                type="button"
-                className={`qiqi-picker-row qiqi-picker-library-card${isLibrarySelected ? ' is-selected' : ''}`}
-                onClick={selectLibrary}
-              >
-                <span className="qiqi-picker-icon is-library" aria-hidden="true">
-                  <Library size={16} />
-                </span>
-                <span className="qiqi-picker-meta">
-                  <span className="qiqi-picker-name">{activeLib.name}</span>
-                </span>
-                <span className="qiqi-picker-count">{textFiles.length}</span>
-                {isLibrarySelected ? (
-                  <Check size={16} className="qiqi-picker-check" aria-hidden="true" />
-                ) : (
-                  <ChevronRight size={15} className="qiqi-picker-arrow" aria-hidden="true" />
-                )}
-              </button>
-            )}
-
-            {visibleFolders.length > 0 && (
-              <div className="qiqi-picker-section">
-                {visibleFolders.map(([folder, count]) => {
-                  const selected = isFolderSelected(folder);
-                  return (
-                    <button
-                      key={`dir:${folder}`}
-                      type="button"
-                      className={`qiqi-picker-row${selected ? ' is-selected' : ''}`}
-                      onClick={() => selectFolder(folder)}
-                    >
-                      <span className="qiqi-picker-icon is-folder" aria-hidden="true">
-                        <Folder size={15} />
-                      </span>
-                      <span className="qiqi-picker-meta">
-                        <span className="qiqi-picker-name">{folder}/</span>
-                      </span>
-                      <span className="qiqi-picker-count">{count}</span>
-                      {selected && (
-                        <Check size={15} className="qiqi-picker-check" aria-hidden="true" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {visibleFiles.length > 0 && (
-              <div className="qiqi-picker-section">
-                {visibleFiles.map((entry) => {
-                  const selected = isFileSelected(entry.path);
-                  const { name, dir } = splitPath(entry.path);
-                  const isNote = NOTE_EXT_RE.test(entry.path);
-                  return (
-                    <button
-                      key={`file:${entry.path}`}
-                      type="button"
-                      className={`qiqi-picker-row${selected ? ' is-selected' : ''}`}
-                      onClick={() => selectFile(entry)}
-                    >
-                      <span className="qiqi-picker-icon is-file" aria-hidden="true">
-                        {isNote ? <FileText size={15} /> : <FileCode2 size={15} />}
-                      </span>
-                      <span className="qiqi-picker-meta">
-                        <span className="qiqi-picker-name">{name}</span>
-                        {dir && <span className="qiqi-picker-sub">{dir}</span>}
-                      </span>
-                      {selected && (
-                        <Check size={15} className="qiqi-picker-check" aria-hidden="true" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {!showLibraryCard && visibleFolders.length === 0 && visibleFiles.length === 0 && (
-              <p className="qiqi-picker-empty">没有匹配的文件或文件夹</p>
-            )}
-          </>
-        )}
-      </div>
     </div>
   );
 }

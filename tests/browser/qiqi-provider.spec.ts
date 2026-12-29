@@ -109,8 +109,13 @@ test('assistant configuration JSON imports the personal settings and exports wit
   await expect(dialog.getByRole('textbox', { name: 'API 地址', exact: true })).toHaveValue(
     'https://imported.example/v1',
   );
-  await expect(dialog.getByRole('combobox', { name: '模型', exact: true })).toHaveValue('glm-5.4');
-  await expect(dialog.locator('#codesip-assistant-models option')).toHaveCount(2);
+  const importedModels = dialog.getByRole('combobox', { name: '模型', exact: true });
+  await expect(importedModels).toHaveValue('glm-5.4');
+  await expect(dialog.locator('#codesip-assistant-models')).toHaveCount(0);
+  await importedModels.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(dialog.getByRole('listbox', { name: '可用模型' }).getByRole('option')).toHaveCount(2);
+  await page.keyboard.press('Escape');
   await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue('synthetic-imported-key');
   await expect(dialog.getByLabel('附加角色设定')).toHaveValue('语气活泼。');
   await dialog.getByRole('button', { name: '保存 API 设置' }).click();

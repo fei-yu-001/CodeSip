@@ -1,5 +1,6 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Bot, Camera, ChevronDown, RefreshCw, Upload } from 'lucide-react';
+import { useCombobox } from '../../shared/ui';
 import {
   fetchQiqiModels,
   validateQiqiConfig,
@@ -47,12 +48,14 @@ export default function QiqiSettings({
   const [fetchingModels, setFetchingModels] = useState(false);
   const [showModelDropdown, setShowModelDropdown] = useState(false);
   const [showModelChevron, setShowModelChevron] = useState(false);
+  const [activeModelIndex, setActiveModelIndex] = useState(0);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [usage, setUsage] = useState<QiqiUsageEntry[]>(loadQiqiUsage);
   const [includeKey, setIncludeKey] = useState(false);
   const configInput = useRef<HTMLInputElement>(null);
   const avatarInput = useRef<HTMLInputElement>(null);
   const personaInput = useRef<HTMLInputElement>(null);
+  const modelFieldRef = useRef<HTMLDivElement>(null);
   useUpdateGuard(
     JSON.stringify(draft) !== JSON.stringify(initial) ? '请先保存或关闭阅读助手设置' : undefined,
   );
@@ -93,7 +96,9 @@ export default function QiqiSettings({
     if (!file) return;
     try {
       if (file.size > 512 * 1024) throw new Error('配置文件过大');
-      setDraft(parseAssistantConfig(await file.text()));
+      const parsed = parseAssistantConfig(await file.text());
+      setDraft(parsed);
+      setShowModelChevron(Boolean(parsed.models?.length));
       setIncludeKey(false);
       setError('');
     } catch (cause) {
@@ -150,6 +155,7 @@ export default function QiqiSettings({
         model: prev.model.trim() || models[0] || '',
       }));
       setShowModelChevron(true);
+      setActiveModelIndex(0);
       setShowModelDropdown(true);
       setStatusNote(`已获取 ${models.length} 个模型，请下拉选择`);
     } catch (cause) {
@@ -159,6 +165,38 @@ export default function QiqiSettings({
     }
   };
   const availableModels = [...new Set((draft.models || []).map((item) => item.trim()).filter(Boolean))];
+  const modelListboxOpen = showModelDropdown && availableModels.length > 0;
+  const openModelDropdown = (nextOpen: boolean) => {
+    if (nextOpen && availableModels.length > 0) {
+      const currentIdx = availableModels.indexOf(draft.model.trim());
+      setActiveModelIndex(currentIdx >= 0 ? currentIdx : 0);
+      setShowModelDropdown(true);
+    } else {
+      setShowModelDropdown(false);
+    }
+  };
+  useEffect(() => {
+    if (!modelListboxOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!modelFieldRef.current?.contains(event.target as Node)) {
+        setShowModelDropdown(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [modelListboxOpen]);
+  const modelCombobox = useCombobox({
+    items: availableModels,
+    open: modelListboxOpen,
+    onOpenChange: openModelDropdown,
+    activeIndex: availableModels.length > 0 ? Math.min(activeModelIndex, availableModels.length - 1) : -1,
+    onActiveIndexChange: setActiveModelIndex,
+    onSelect: (model) => {
+      setDraft((prev) => ({ ...prev, model }));
+      setShowModelDropdown(false);
+      setShowModelChevron(false);
+    },
+  });
   const effortLabel =
     EFFORT_OPTIONS.find((item) => item.value === (draft.reasoningEffort || ''))?.label || '默认';
   const contextLabel =
@@ -239,7 +277,7 @@ export default function QiqiSettings({
               autoComplete="off"
             />
           </label>
-          <div className="qiqi-field">
+          <div className="qiqi-field" ref={modelFieldRef}>
             <div className="qiqi-field-head">
               <span>模型</span>
               <button
@@ -260,49 +298,43 @@ export default function QiqiSettings({
               className={`qiqi-model-input-wrap${showModelChevron && availableModels.length > 0 ? ' has-chevron' : ''}`}
             >
               <input
-                aria-label="模型"
-                required
-                placeholder="填写或点击上方获取模型"
-                value={draft.model}
-                onChange={(event) => setDraft({ ...draft, model: event.target.value })}
-                maxLength={200}
-                list="codesip-assistant-models"
+                {...modelCombobox.getInputProps({
+                  'aria-label': '模型',
+                  required: true,
+                  placeholder: '填写或点击上方获取模型',
+                  value: draft.model,
+                  onChange: (event) => setDraft({ ...draft, model: event.target.value }),
+                  maxLength: 200,
+                })}
               />
               {showModelChevron && availableModels.length > 0 && (
                 <button
-                  type="button"
-                  className="qiqi-model-chevron"
-                  aria-label="展开模型列表"
-                  aria-expanded={showModelDropdown}
-                  onClick={() => setShowModelDropdown((prev) => !prev)}
+                  {...modelCombobox.getToggleProps({
+                    className: 'qiqi-model-chevron',
+                    'aria-label': '展开模型列表',
+                  })}
                 >
                   <ChevronDown
                     size={15}
-                    className={showModelDropdown ? 'open' : undefined}
+                    className={modelListboxOpen ? 'open' : undefined}
                     aria-hidden="true"
                   />
                 </button>
               )}
             </div>
-            <datalist id="codesip-assistant-models">
-              {availableModels.map((model) => (
-                <option key={model} value={model} />
-              ))}
-            </datalist>
-            {showModelDropdown && availableModels.length > 0 && (
-              <div className="qiqi-model-dropdown" role="listbox" aria-label="可用模型">
-                {availableModels.map((model) => (
+            {modelListboxOpen && (
+              <div
+                {...modelCombobox.getListboxProps({
+                  className: 'qiqi-model-dropdown',
+                  'aria-label': '可用模型',
+                })}
+              >
+                {availableModels.map((model, index) => (
                   <button
                     key={model}
-                    type="button"
-                    role="option"
-                    aria-selected={draft.model.trim() === model}
-                    className={`qiqi-model-option${draft.model.trim() === model ? ' active' : ''}`}
-                    onClick={() => {
-                      setDraft({ ...draft, model });
-                      setShowModelDropdown(false);
-                      setShowModelChevron(false);
-                    }}
+                    {...modelCombobox.getOptionProps(model, index, {
+                      className: `qiqi-model-option${index === activeModelIndex ? ' active' : ''}`,
+                    })}
                   >
                     {model}
                   </button>

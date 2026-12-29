@@ -7,6 +7,7 @@ import CodeBlock from '../CodeBlock';
 import { DEMO_PASSPHRASE, type DemoVault } from '../demoVault';
 import type { NoteBenchmark } from '../demo';
 import type { Vault } from '../vault';
+import { Tab, TabList, TabPanel, Tabs } from '../../../shared/ui';
 
 export interface DecryptedNote {
   id: string;
@@ -192,74 +193,81 @@ export default function Reader({ vault, demo, unlocked, notes, noteId, onSelectN
 
   return (
     <div className="reader-document">
-      <div className="reader-mobile-tabs" role="tablist" aria-label="笔记切换">
-        {notes.map((note) => (
-          <button
-            key={note.id}
-            type="button"
-            role="tab"
-            aria-selected={note.id === active.id}
-            className={`reader-tab ${note.id === active.id ? 'active' : ''}`}
-            onClick={() => onSelectNote(note.slug)}
-          >
-            {note.title}
-          </button>
-        ))}
-      </div>
-
-      <header className="article-head">
-        <nav className="article-breadcrumb" aria-label="知识库路径">
-          {active.breadcrumb.map((part, index) => (
-            <span key={`${part}-${index}`} className="article-crumb-seg">
-              {index > 0 && <span className="article-crumb-sep">/</span>}
-              <span>{part}</span>
-            </span>
+      <Tabs
+        value={active.id}
+        onValueChange={(id) => {
+          const target = notes.find((note) => note.id === id);
+          if (target) onSelectNote(target.slug);
+        }}
+      >
+        <TabList className="reader-mobile-tabs" aria-label="笔记切换">
+          {notes.map((note) => (
+            <Tab
+              key={note.id}
+              value={note.id}
+              className={`reader-tab ${note.id === active.id ? 'active' : ''}`}
+            >
+              {note.title}
+            </Tab>
           ))}
-        </nav>
+        </TabList>
 
-        <h1 className="article-title">{active.title}</h1>
+        <TabPanel value={active.id}>
+          <header className="article-head">
+            <nav className="article-breadcrumb" aria-label="知识库路径">
+              {active.breadcrumb.map((part, index) => (
+                <span key={`${part}-${index}`} className="article-crumb-seg">
+                  {index > 0 && <span className="article-crumb-sep">/</span>}
+                  <span>{part}</span>
+                </span>
+              ))}
+            </nav>
 
-        <div className="article-meta-bar">
-          <div className="article-tags">
-            {active.tags.map((tag) => (
-              <span key={tag} className="tag-pill">
-                {tag}
-              </span>
-            ))}
-          </div>
-          <span className="article-updated">更新时间: {active.updated}</span>
-        </div>
-      </header>
+            <h1 className="article-title">{active.title}</h1>
 
-      <article className="article-prose">
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          rehypePlugins={[rehypeHighlight]}
-          components={{ pre: CodeBlock, h2: heading('h2'), h3: heading('h3') }}
-        >
-          {leadBody}
-        </ReactMarkdown>
-      </article>
+            <div className="article-meta-bar">
+              <div className="article-tags">
+                {active.tags.map((tag) => (
+                  <span key={tag} className="tag-pill">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+              <span className="article-updated">更新时间: {active.updated}</span>
+            </div>
+          </header>
 
-      {active.benchmark && (
-        <section className="benchmark-bar" aria-label="量化指标对比">
-          <span className="benchmark-left">{active.benchmark.baseline}</span>
-          <span className="benchmark-vs">vs</span>
-          <span className="benchmark-right">{active.benchmark.optimized}</span>
-        </section>
-      )}
+          <article className="article-prose">
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              rehypePlugins={[rehypeHighlight]}
+              components={{ pre: CodeBlock, h2: heading('h2'), h3: heading('h3') }}
+            >
+              {leadBody}
+            </ReactMarkdown>
+          </article>
 
-      {tailBody && (
-        <article className="article-prose article-prose-tail">
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
-            rehypePlugins={[rehypeHighlight]}
-            components={{ pre: CodeBlock, h2: heading('h2'), h3: heading('h3') }}
-          >
-            {tailBody}
-          </ReactMarkdown>
-        </article>
-      )}
+          {active.benchmark && (
+            <section className="benchmark-bar" aria-label="量化指标对比">
+              <span className="benchmark-left">{active.benchmark.baseline}</span>
+              <span className="benchmark-vs">vs</span>
+              <span className="benchmark-right">{active.benchmark.optimized}</span>
+            </section>
+          )}
+
+          {tailBody && (
+            <article className="article-prose article-prose-tail">
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                rehypePlugins={[rehypeHighlight]}
+                components={{ pre: CodeBlock, h2: heading('h2'), h3: heading('h3') }}
+              >
+                {tailBody}
+              </ReactMarkdown>
+            </article>
+          )}
+        </TabPanel>
+      </Tabs>
     </div>
   );
 }
