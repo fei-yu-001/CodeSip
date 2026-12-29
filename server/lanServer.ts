@@ -1,6 +1,9 @@
 import http from 'node:http';
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { LocalIndexer } from './indexer';
+import { ApiError, MAX_FILE, MAX_TEXT, cleanPath, excludedPath } from './paths';
+
+const DEFAULT_CHALLENGE_MAX_AGE_MS = 5 * 60 * 1000;
 
 export interface LanServerOptions {
   port?: number;
@@ -18,9 +21,7 @@ export function generateChallengeSignature(
   nonce: string,
   timestamp: number,
 ): string {
-  return createHmac('sha256', deviceSecret)
-    .update(`${nonce}${timestamp}`)
-    .digest('hex');
+  return createHmac('sha256', deviceSecret).update(`${nonce}${timestamp}`).digest('hex');
 }
 
 export function verifyChallengeResponse(
@@ -28,9 +29,28 @@ export function verifyChallengeResponse(
   nonce: string,
   timestamp: number,
   signature: string,
+  maxAgeMs: number = DEFAULT_CHALLENGE_MAX_AGE_MS,
 ): boolean {
+  if (
+    typeof deviceSecret !== 'string' ||
+    typeof nonce !== 'string' ||
+    typeof signature !== 'string' ||
+    !Number.isFinite(timestamp) ||
+    !Number.isFinite(maxAgeMs) ||
+    maxAgeMs < 0
+  ) {
+    return false;
+  }
+  if (Math.abs(Date.now() - timestamp) > maxAgeMs) {
+    return false;
+  }
   const expected = generateChallengeSignature(deviceSecret, nonce, timestamp);
-  return expected === signature;
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const actualBuf = Buffer.from(signature, 'utf8');
+  if (expectedBuf.length !== actualBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(expectedBuf, actualBuf);
 }
 
 export class LanSyncServer {
@@ -66,8 +86,17 @@ export class LanSyncServer {
         try {
           await this.handleRequest(req, res);
         } catch (err: any) {
-          res.writeHead(500, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: err.message || 'Internal Server Error' }));
+          const statusCode = err instanceof ApiError ? err.statusCode : 500;
+          if (!res.headersSent) {
+            const responseHeaders: http.OutgoingHttpHeaders = {
+              'Content-Type': 'application/json',
+            };
+            if (statusCode === 413) {
+              responseHeaders.Connection = 'close';
+            }
+            res.writeHead(statusCode, responseHeaders);
+            res.end(JSON.stringify({ error: err?.message || 'Internal Server Error' }));
+          }
         }
       });
 
@@ -90,18 +119,57 @@ export class LanSyncServer {
   }
 
   private async parseJsonBody(req: http.IncomingMessage): Promise<any> {
+    const contentLengthHeader = req.headers['content-length'];
+    if (contentLengthHeader !== undefined) {
+      const declaredLength = Number(contentLengthHeader);
+      if (Number.isFinite(declaredLength) && declaredLength > MAX_FILE) {
+        req.resume();
+        throw new ApiError(413, 'Request body too large');
+      }
+    }
+
     return new Promise((resolve, reject) => {
       const chunks: Buffer[] = [];
-      req.on('data', (c) => chunks.push(c));
-      req.on('end', () => {
+      let totalBytes = 0;
+      let settled = false;
+
+      const onData = (chunk: Buffer | string) => {
+        if (settled) return;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += buf.length;
+        if (totalBytes > MAX_FILE) {
+          settled = true;
+          chunks.length = 0;
+          req.off('data', onData);
+          req.off('end', onEnd);
+          req.resume();
+          reject(new ApiError(413, 'Request body too large'));
+          return;
+        }
+        chunks.push(buf);
+      };
+
+      const onEnd = () => {
+        if (settled) return;
+        settled = true;
         const str = Buffer.concat(chunks).toString('utf8');
         try {
           resolve(str ? JSON.parse(str) : {});
-        } catch (e) {
-          reject(new Error('Invalid JSON'));
+        } catch {
+          reject(new ApiError(400, 'Invalid JSON'));
         }
-      });
-      req.on('error', reject);
+      };
+
+      const onError = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        chunks.length = 0;
+        reject(err);
+      };
+
+      req.on('data', onData);
+      req.on('end', onEnd);
+      req.on('error', onError);
     });
   }
 
@@ -212,15 +280,30 @@ export class LanSyncServer {
 
     if (req.method === 'POST' && url.pathname === '/local/sync/push-note') {
       const body = await this.parseJsonBody(req);
-      if (!body?.filePath || !body?.content) {
+      if (typeof body?.content !== 'string' || Buffer.byteLength(body.content) > MAX_TEXT) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Missing filePath or content' }));
+        res.end(JSON.stringify({ error: 'Invalid or oversized content' }));
         return;
       }
 
-      await this.options.writeNoteFile(body.filePath, body.content);
+      let normalizedPath: string;
+      try {
+        normalizedPath = cleanPath(body?.filePath);
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Invalid filePath' }));
+        return;
+      }
+
+      if (excludedPath(normalizedPath)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Excluded filePath' }));
+        return;
+      }
+
+      await this.options.writeNoteFile(normalizedPath, body.content);
       const { record } = this.options.indexer.saveNote(
-        body.filePath,
+        normalizedPath,
         body.content,
         'phone-client',
       );
