@@ -105,7 +105,7 @@ pub fn put_annotation(
         if expected.is_some() {
             return Err(conflict());
         }
-        if !db::file(&tx, uid, lib, &path)?.is_text {
+        if !db::file_meta(&tx, uid, lib, &path)?.is_text {
             return Err(ApiError::new(400, "当前文件不支持文字批注"));
         }
         let file_count: i64 = tx.query_row(
@@ -180,7 +180,7 @@ pub fn put_copy(db: &Connection, uid: &str, lib: &str, input: &Value) -> Result<
     {
         return Err(ApiError::new(400, "仅支持编辑 Markdown 笔记的阅读版本"));
     }
-    if !db::file(db, uid, lib, &path)?.is_text {
+    if !db::file_meta(db, uid, lib, &path)?.is_text {
         return Err(ApiError::new(400, "这份文件不支持编辑"));
     }
     let content = input["content"]

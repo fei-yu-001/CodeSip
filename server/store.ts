@@ -169,6 +169,14 @@ export class Store {
     if (!row) throw new ApiError(404, '文件不存在或尚未同步');
     return row;
   }
+  fileMeta(userId: string, id: string, filename: string): { is_text: number; media_type: string } {
+    this.library(userId, id);
+    const row = this.db
+      .prepare('SELECT is_text,media_type FROM files WHERE library_id=? AND path=?')
+      .get(id, cleanPath(filename)) as { is_text: number; media_type: string } | undefined;
+    if (!row) throw new ApiError(404, '文件不存在或尚未同步');
+    return row;
+  }
   put(id: string, files: ImportedFile[], deleted: string[], expected: number) {
     const lib = this.db.prepare('SELECT revision FROM libraries WHERE id=?').get(id) as any;
     if (!lib || lib.revision !== expected)
@@ -230,7 +238,7 @@ export class Store {
     if (!input || !Number.isSafeInteger(input.baseRevision) || input.baseRevision < 0)
       throw new ApiError(400, '文件删除请求格式无效');
     const path = cleanPath(input.path);
-    this.file(userId, id, path);
+    this.fileMeta(userId, id, path);
     this.put(id, [], [path], input.baseRevision);
     return this.manifest(userId, id);
   }
