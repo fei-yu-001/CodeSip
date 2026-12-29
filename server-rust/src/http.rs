@@ -502,16 +502,16 @@ fn dispatch(
             db::login(db, &input)?
         };
         let uid = user["id"].as_str().unwrap();
+        let token = db::session(db, uid)?;
         let output = if path == "/api/v1/auth/login" {
             let secret = sync::register_device(db, uid, &input)?;
-            let token = db::session(db, uid)?;
             Output::json(
                 json!({"access_token":token,"refresh_token":token,"device_secret":secret,"user":user}),
             )?
         } else {
             Output::json(json!({"user":user}))?
         };
-        return Ok(output.cookie(&db::session(db, uid)?, state.cross_site_cookies));
+        return Ok(output.cookie(&token, state.cross_site_cookies));
     }
     let identity = identity.ok_or_else(|| ApiError::new(404, "接口不存在"))?;
     let uid = identity.user["id"].as_str().unwrap();
@@ -519,6 +519,9 @@ fn dispatch(
         ("GET", "/api/session") => return Output::json(json!({"user":identity.user})),
         ("POST", "/api/auth/logout") => {
             if let Some(token) = session_cookie(headers) {
+                db.execute("DELETE FROM sessions WHERE hash=?", [db::digest(token)])?;
+            }
+            if let Some(token) = bearer {
                 db.execute("DELETE FROM sessions WHERE hash=?", [db::digest(token)])?;
             }
             let mut output = Output::json(json!({"ok":true}))?;
@@ -797,5 +800,148 @@ mod cors_tests {
         let workbench_policy = page_csp("dist/workbench");
         assert!(workbench_policy.contains("script-src 'self' 'wasm-unsafe-eval';"));
         assert!(!workbench_policy.contains("'unsafe-eval';"));
+    }
+
+    fn cookie_value(output: &Output) -> String {
+        let header = output
+            .headers
+            .iter()
+            .find(|(name, _)| *name == "set-cookie")
+            .unwrap()
+            .1
+            .as_str();
+        header
+            .split(';')
+            .next()
+            .unwrap()
+            .strip_prefix("codesip_session=")
+            .unwrap()
+            .to_owned()
+    }
+
+    #[test]
+    fn v1_login_reuses_single_session_and_logout_revokes_bearer_and_cookie() {
+        let state = state();
+        let conn = state.pool.get();
+        let user = db::create_user(
+            &conn,
+            &json!({"username":"reader","password":"strong-test-password"}),
+        )
+        .unwrap();
+        let uid = user["id"].as_str().unwrap();
+
+        let login_body = serde_json::to_vec(&json!({
+            "username": "reader",
+            "password": "strong-test-password",
+            "device_id": "dev-1"
+        }))
+        .unwrap();
+        let json_headers = headers(&[("content-type", "application/json")]);
+
+        // 1. v1 login creates one session shared by access_token, refresh_token, and cookie;
+        //    Bearer-only logout revokes it.
+        let login = dispatch(
+            &conn,
+            &state,
+            "POST",
+            "/api/v1/auth/login",
+            &json_headers,
+            &login_body,
+            None,
+        )
+        .unwrap();
+        let cookie_tok = cookie_value(&login);
+        let body: Value = serde_json::from_slice(&login.body).unwrap();
+        let access_tok = body["access_token"].as_str().unwrap().to_owned();
+        assert_eq!(access_tok, body["refresh_token"].as_str().unwrap());
+        assert_eq!(access_tok, cookie_tok);
+        let count: i64 = conn
+            .query_row("SELECT count(*) FROM sessions WHERE user_id=?", [uid], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+
+        let bearer_headers = headers(&[("authorization", &format!("Bearer {access_tok}"))]);
+        assert!(dispatch(&conn, &state, "GET", "/api/session", &bearer_headers, &[], None).is_ok());
+        assert!(
+            dispatch(&conn, &state, "POST", "/api/auth/logout", &bearer_headers, &[], None).is_ok()
+        );
+        let err = dispatch(&conn, &state, "GET", "/api/session", &bearer_headers, &[], None)
+            .err()
+            .unwrap();
+        assert_eq!(err.0, 401);
+
+        // 2. Cookie logout invalidates the paired Bearer token from v1 login.
+        let login2 = dispatch(
+            &conn,
+            &state,
+            "POST",
+            "/api/v1/auth/login",
+            &json_headers,
+            &login_body,
+            None,
+        )
+        .unwrap();
+        let cookie_tok2 = cookie_value(&login2);
+        let body2: Value = serde_json::from_slice(&login2.body).unwrap();
+        let access_tok2 = body2["access_token"].as_str().unwrap().to_owned();
+        let cookie_headers2 = headers(&[("cookie", &format!("codesip_session={cookie_tok2}"))]);
+        let bearer_headers2 = headers(&[("authorization", &format!("Bearer {access_tok2}"))]);
+        assert!(
+            dispatch(&conn, &state, "POST", "/api/auth/logout", &cookie_headers2, &[], None)
+                .is_ok()
+        );
+        assert_eq!(
+            dispatch(&conn, &state, "GET", "/api/session", &cookie_headers2, &[], None)
+                .err()
+                .unwrap()
+                .0,
+            401
+        );
+        assert_eq!(
+            dispatch(&conn, &state, "GET", "/api/session", &bearer_headers2, &[], None)
+                .err()
+                .unwrap()
+                .0,
+            401
+        );
+
+        // 3. Logout with both a cookie and a different Bearer token revokes both.
+        let tok_a = db::session(&conn, uid).unwrap();
+        let tok_b = db::session(&conn, uid).unwrap();
+        let combined = headers(&[
+            ("cookie", &format!("codesip_session={tok_a}")),
+            ("authorization", &format!("Bearer {tok_b}")),
+        ]);
+        assert!(dispatch(&conn, &state, "POST", "/api/auth/logout", &combined, &[], None).is_ok());
+        assert_eq!(
+            dispatch(
+                &conn,
+                &state,
+                "GET",
+                "/api/session",
+                &headers(&[("cookie", &format!("codesip_session={tok_a}"))]),
+                &[],
+                None,
+            )
+            .err()
+            .unwrap()
+            .0,
+            401
+        );
+        assert_eq!(
+            dispatch(
+                &conn,
+                &state,
+                "GET",
+                "/api/session",
+                &headers(&[("authorization", &format!("Bearer {tok_b}"))]),
+                &[],
+                None,
+            )
+            .err()
+            .unwrap()
+            .0,
+            401
+        );
     }
 }
