@@ -76,7 +76,7 @@ export async function importInto(
   try {
     if (files.length || deleted.length) store.put(library.id, files, deleted, revision);
   } catch (cause) {
-    if (!previous) store.db.prepare('DELETE FROM libraries WHERE id=?').run(library.id);
+    if (!previous) store.deleteLibraryById(library.id);
     throw cause;
   }
   return {

@@ -300,8 +300,7 @@ export async function buildApp(options: AppOptions) {
     },
   );
   app.delete<{ Params: { id: string } }>('/api/libraries/:id', async (req) => {
-    store.library(req.identity!.user.id, req.params.id);
-    store.db.prepare('DELETE FROM libraries WHERE id=?').run(req.params.id);
+    store.deleteLibrary(req.identity!.user.id, req.params.id);
     return { ok: true };
   });
   app.get<{ Params: { id: string }; Querystring: { path: string } }>(

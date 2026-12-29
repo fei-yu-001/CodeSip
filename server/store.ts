@@ -25,6 +25,31 @@ import { AnnotationStore } from './annotations';
 import { DocumentCopyStore } from './documentCopies';
 const scrypt = promisify(scryptCallback);
 export const digest = (input: string | Buffer) => createHash('sha256').update(input).digest('hex');
+function ftsTrigramQuery(q: string) {
+  return `"${q.replaceAll('"', '""')}"`;
+}
+function matchSnippet(filePath: string, text: string, q: string) {
+  const lines = text.split('\n');
+  const line = lines.findIndex((l) => l.toLowerCase().includes(q));
+  if (line >= 0) {
+    return {
+      path: filePath,
+      line: line + 1,
+      snippet: lines[line].trim().slice(0, 220),
+    };
+  }
+  if (
+    filePath.toLowerCase().includes(q) ||
+    (q.includes('\n') && text.toLowerCase().includes(q))
+  ) {
+    return {
+      path: filePath,
+      line: 1,
+      snippet: filePath,
+    };
+  }
+  return undefined;
+}
 export class Store {
   db: DatabaseSync;
   syncServer: SyncServerStore;
@@ -39,10 +64,29 @@ export class Store {
       CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS libraries(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('code','notes')),revision INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS files(library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,path TEXT NOT NULL,hash TEXT NOT NULL,size INTEGER NOT NULL,is_text INTEGER NOT NULL,media_type TEXT NOT NULL,content BLOB NOT NULL,PRIMARY KEY(library_id,path));
+      CREATE INDEX IF NOT EXISTS files_library_text_path ON files(library_id,is_text,path);
+      CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(library_id UNINDEXED,path,content,tokenize='trigram case_sensitive 0');
       CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY,hash TEXT UNIQUE NOT NULL,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,created_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS library_owner ON libraries(user_id);
       CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
     `);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const backfill = this.db
+        .prepare(
+          'SELECT (NOT EXISTS(SELECT 1 FROM files_fts LIMIT 1) AND EXISTS(SELECT 1 FROM files WHERE is_text=1 LIMIT 1)) AS needed',
+        )
+        .get() as { needed: number };
+      if (backfill.needed) {
+        this.db.exec(
+          'INSERT INTO files_fts(rowid,library_id,path,content) SELECT rowid,library_id,path,CAST(content AS TEXT) FROM files WHERE is_text=1',
+        );
+      }
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
     this.annotations = new AnnotationStore(this);
     this.documentCopies = new DocumentCopyStore(this);
   }
@@ -188,11 +232,18 @@ export class Store {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const write = this.db.prepare(
-        'INSERT INTO files VALUES(?,?,?,?,?,?,?) ON CONFLICT(library_id,path) DO UPDATE SET hash=excluded.hash,size=excluded.size,is_text=excluded.is_text,media_type=excluded.media_type,content=excluded.content',
+        'INSERT INTO files VALUES(?,?,?,?,?,?,?) ON CONFLICT(library_id,path) DO UPDATE SET hash=excluded.hash,size=excluded.size,is_text=excluded.is_text,media_type=excluded.media_type,content=excluded.content RETURNING rowid',
+      );
+      const deleteFts = this.db.prepare('DELETE FROM files_fts WHERE rowid=?');
+      const insertFts = this.db.prepare(
+        'INSERT INTO files_fts(rowid,library_id,path,content) VALUES(?,?,?,?)',
+      );
+      const deleteFile = this.db.prepare(
+        'DELETE FROM files WHERE library_id=? AND path=? RETURNING rowid',
       );
       for (const file of files) {
         const c = classify(file.path, file.bytes);
-        write.run(
+        const row = write.get(
           id,
           file.path,
           digest(file.bytes),
@@ -200,10 +251,16 @@ export class Store {
           c.isText ? 1 : 0,
           c.mediaType,
           file.bytes,
-        );
+        ) as { rowid: number };
+        deleteFts.run(row.rowid);
+        if (c.isText) {
+          insertFts.run(row.rowid, id, file.path, Buffer.from(file.bytes).toString('utf8'));
+        }
       }
-      for (const name of deleted)
-        this.db.prepare('DELETE FROM files WHERE library_id=? AND path=?').run(id, name);
+      for (const name of deleted) {
+        const removed = deleteFile.get(id, name) as { rowid: number } | undefined;
+        if (removed) deleteFts.run(removed.rowid);
+      }
       const stats = this.db
         .prepare('SELECT count(*) n,coalesce(sum(size),0) size FROM files WHERE library_id=?')
         .get(id) as any;
@@ -275,24 +332,58 @@ export class Store {
     }
     return token;
   }
+  deleteLibrary(userId: string, id: string) {
+    this.library(userId, id);
+    this.deleteLibraryById(id);
+  }
+  deleteLibraryById(id: string) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db
+        .prepare('DELETE FROM files_fts WHERE rowid IN (SELECT rowid FROM files WHERE library_id=?)')
+        .run(id);
+      this.db.prepare('DELETE FROM libraries WHERE id=?').run(id);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
   search(userId: string, id: string, query: string) {
     this.library(userId, id);
     const q = query.trim().toLowerCase();
     if (q.length < 1 || q.length > 200) throw new ApiError(400, '搜索词需要 1–200 个字符');
-    const rows = this.db
-      .prepare(
-        'SELECT path,content FROM files WHERE library_id=? AND is_text=1 AND (instr(lower(path),?)>0 OR instr(lower(CAST(content AS TEXT)),?)>0) LIMIT 60',
-      )
-      .all(id, q, q) as any[];
-    return rows.map((row) => {
-      const text = Buffer.from(row.content).toString('utf8');
-      const lines = text.split('\n');
-      const line = lines.findIndex((l) => l.toLowerCase().includes(q));
-      return {
-        path: row.path,
-        line: Math.max(1, line + 1),
-        snippet: line >= 0 ? lines[line].trim().slice(0, 220) : row.path,
-      };
-    });
+    const results: Array<{ path: string; line: number; snippet: string }> = [];
+    if (Array.from(q).length >= 3) {
+      const stmt = this.db.prepare(
+        'SELECT path,content FROM files_fts WHERE files_fts MATCH ? AND library_id=?',
+      );
+      for (const row of stmt.iterate(ftsTrigramQuery(q), id) as Iterable<{
+        path: string;
+        content: string;
+      }>) {
+        const hit = matchSnippet(row.path, row.content, q);
+        if (hit) {
+          results.push(hit);
+          if (results.length === 60) break;
+        }
+      }
+    } else {
+      const stmt = this.db.prepare(
+        'SELECT path,content FROM files WHERE library_id=? AND is_text=1 AND (instr(lower(path),?)>0 OR instr(lower(CAST(content AS TEXT)),?)>0)',
+      );
+      for (const row of stmt.iterate(id, q, q) as Iterable<{
+        path: string;
+        content: Uint8Array;
+      }>) {
+        const text = Buffer.from(row.content).toString('utf8');
+        const hit = matchSnippet(row.path, text, q);
+        if (hit) {
+          results.push(hit);
+          if (results.length === 60) break;
+        }
+      }
+    }
+    return results;
   }
 }
