@@ -133,7 +133,7 @@ textarea::placeholder {
 }
 .workspace-label {
   font-size: 11px;
-  color: var(--text-muted, #8e8e93);
+  color: var(--text-muted, #6b6760);
 }
 .sidebar nav {
   padding: 6px;

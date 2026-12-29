@@ -80,9 +80,9 @@ export function themeVars(theme: ThemeSettings): CSSProperties {
     '--code-header-bg': dark ? '#272C35' : '#E7E2D8',
     '--code-ink': dark ? '#E6E3DC' : '#242321',
     '--code-keyword': dark ? '#D8A3C2' : '#9A4A78',
-    '--code-string': dark ? '#A8C7A0' : '#3F7A4E',
-    '--code-number': dark ? '#D9B27C' : '#9A6424',
-    '--code-comment': dark ? '#7F8794' : '#8A8175',
+    '--code-string': dark ? '#A8C7A0' : '#346C43',
+    '--code-number': dark ? '#D9B27C' : '#8B571A',
+    '--code-comment': dark ? '#8E96A4' : '#6B645A',
     '--code-title': dark ? '#8FBFE0' : '#2F6E96',
     '--code-type': dark ? '#E0C58A' : '#7A5A1F',
   } as CSSProperties;
